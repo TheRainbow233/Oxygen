@@ -1,22 +1,40 @@
-# eclipse
-bin
-*.launch
-.settings
-.metadata
-.classpath
-.project
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+out/
+bin/
 
-# idea
-out
+# Minecraft / ForgeGradle runtime
+/run/
+logs/
+crash-reports/
+*.log
+hs_err_pid*.log
+*.hprof
+saves/
+screenshots/
+
+# IDE
+.idea/
+.vscode/
+*.iml
 *.ipr
 *.iws
-*.iml
-.idea
+*.launch
+.classpath
+.project
+.settings/
+.metadata/
+eclipse/
 
-# gradle
-build
-.gradle
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
 
-# other
-eclipse
-run
+# Tool / local artifacts
+.workbuddy/
+*.miora
+libs/*.jar
+!libs/.gitkeep

@@ -1,12 +1,13 @@
 {
   "required": true,
   "minVersion": "0.7.11",
-  "package": "cn.rainbow.oxygen.injection.mixins",
+  "package": "org.oxygen.injection.mixins",
   "refmap": "mixins.oxygen.refmap.json",
   "compatibilityLevel": "JAVA_8",
   "mixins": [
     "MixinEntity",
     "MixinEntityLivingBase",
+    "MixinEntityPlayer",
     "MixinGuiIngame",
     "MixinGuiMainMenu",
     "MixinGuiNewChat",
@@ -14,14 +15,26 @@
     "MixinNetworkManager"
   ],
   "client": [
+    "MixinSplashRenderer",
+    "MixinSplashProgress",
+    "MixinMinecraftSplash",
+    "MixinLoadController",
+    "IPlayerControllerMP",
     "MixinEntityPlayerSP",
     "MixinEntityRenderer",
     "MixinGuiChat",
+    "MixinGuiContainer",
     "MixinItemRenderer",
+    "MixinMovementInputFromOptions",
     "MixinPlayerControllerMP",
     "MixinRenderEntityItem",
     "MixinRendererLivingEntity",
     "MixinTileEntityChestRenderer",
-    "MixinTileEntityEnderChestRenderer"
+    "MixinTileEntityEnderChestRenderer",
+    "MixinBlock",
+    "MixinBlockRendererDispatcher",
+    "MixinVisGraph",
+    "MixinWorldRenderer",
+    "MixinEntityThrowable"
   ]
 }

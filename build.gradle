@@ -5,20 +5,19 @@ plugins {
     id "com.github.johnrengelman.shadow" version "6.1.0"
     id "net.minecraftforge.gradle.forge"
     id "org.spongepowered.mixin"
-    //id "com.gorylenko.gradle-git-properties" version "2.4.0"
+    id "org.jetbrains.kotlin.kapt" version '1.6.10'
 }
 
 repositories {
     mavenLocal()
     mavenCentral()
-    //maven { url = "https://maven.minecraftforge.net/" }
     maven { url = "https://repo.spongepowered.org/repository/maven-public/" }
     maven { url = "https://jitpack.io/" }
 }
 
 archivesBaseName = "Oxygen"
-version = "20220629"
-group = "cn.rainbow.Oxygen"
+version = project.findProperty("oxygenVersion") ?: "20261201"
+group = "org.oxygen"
 
 sourceCompatibility = targetCompatibility = 1.8
 compileJava.options.encoding = "UTF-8"
@@ -29,17 +28,73 @@ compileKotlin {
     }
 }
 
+sourceSets {
+    main {
+        java.srcDirs = ["src/main/java"]
+        kotlin.srcDirs = ["src/main/kotlin", "src/main/java"]
+    }
+}
+
+tasks.matching { it.name.startsWith("kapt") }.configureEach { it.enabled = false }
+
+afterEvaluate {
+    def compileJavaTask = tasks.findByName("compileJava") as JavaCompile
+    if (compileJavaTask == null) {
+        return
+    }
+
+    def mappingsParts = (project.minecraft.mappings as String).split("_")
+    def srgDir = new File(gradle.gradleUserHomeDir, "caches/minecraft/de/oceanlabs/mcp/mcp_${mappingsParts[0]}/${mappingsParts[1]}/srgs")
+    def refMapFile = new File(compileJavaTask.destinationDir, "mixins.oxygen.refmap.json")
+    def mixinJar = compileJavaTask.classpath.filter { it.name.contains("mixin") }
+            .filter { it.name.endsWith(".jar") && !it.name.contains("mixingradle") }
+
+    compileJavaTask.doFirst { task ->
+        def args = task.options.compilerArgs
+        args.removeAll { it == "-proc:none" }
+        for (int i = 0; i < args.size(); i++) {
+            if (args[i].startsWith("-AoutRefMapFile")) {
+                args[i] = "-AoutRefMapFile=${refMapFile.absolutePath}"
+            }
+        }
+        if (!args.any { it.startsWith("-AoutRefMapFile") }) {
+            args += "-AoutRefMapFile=${refMapFile.absolutePath}"
+        }
+        def processorJars = task.classpath.filter {
+            (it.name.contains("mixin") || it.name.contains("gson") || it.name.contains("guava"))
+        }.filter { it.name.endsWith(".jar") && !it.name.contains("mixingradle") }.files
+        if (!processorJars.isEmpty()) {
+            task.options.annotationProcessorPath = files(processorJars)
+        }
+    }
+
+    compileJavaTask.doLast { task ->
+        def generated = new File(task.temporaryDir, "mixins.oxygen.refmap.json")
+        def target = new File(task.destinationDir, "mixins.oxygen.refmap.json")
+        if (generated.isFile()) {
+            target.bytes = generated.bytes
+            logger.lifecycle("[Oxygen] 已生成 refmap → ${target.absolutePath}")
+        } else if (!target.isFile()) {
+            logger.warn("[Oxygen] 未找到生成的 refmap（${generated.absolutePath}），Mixin 注入在发布环境会失败")
+        }
+    }
+
+    tasks.matching { it.name in ["build", "assemble"] }.configureEach { it.dependsOn "reobfShadowJar" }
+}
+
 minecraft {
     version = "1.8.9-11.15.1.2318-1.8.9"
     runDir = "run"
     mappings = "stable_22"
     makeObfSourceJar = false
-    clientJvmArgs += ["-Dfml.coreMods.load=cn.rainbow.oxygen.injection.MixinLoader", "-Xmx1024m -Xms1024m", "-Ddev-mode"]
+    clientJvmArgs += ["-Dfml.coreMods.load=org.oxygen.injection.MixinLoader", "-Xmx1024m -Xms1024m", "-Ddev-mode"]
 }
 
 configurations {
     include
+    nested
     implementation.extendsFrom(include)
+    implementation.extendsFrom(nested)
 }
 
 dependencies {
@@ -53,12 +108,13 @@ dependencies {
         exclude module: "slf4j-api"
     }
 
-    annotationProcessor("org.spongepowered:mixin:0.7.11-SNAPSHOT")
+    kapt('org.spongepowered:mixin:0.7.11-SNAPSHOT')
 
-    include "org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlin_version"
-    include group: 'javassist', name: 'javassist', version: '3.12.1.GA'
+    nested "org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlin_version"
+    nested group: 'javassist', name: 'javassist', version: '3.12.1.GA'
 
     include fileTree(include: ["*.jar"], dir: "libs")
+    testImplementation 'org.jetbrains.kotlin:kotlin-test'
 }
 
 shadowJar {
@@ -73,6 +129,8 @@ shadowJar {
 
     exclude "org/apache/**"
     exclude "org/junit/**"
+
+    exclude "META-INF/*.kotlin_module"
 }
 
 processResources {
@@ -88,7 +146,7 @@ processResources {
 
 jar {
     manifest.attributes(
-            "FMLCorePlugin": "cn.rainbow.oxygen.injection.MixinLoader",
+            "FMLCorePlugin": "org.oxygen.injection.MixinLoader",
             "FMLCorePluginContainsFMLMod": true,
             "ForceLoadAsMod": true,
             "MixinConfigs": "mixins.oxygen.json",
@@ -113,3 +171,150 @@ reobf {
 }
 
 tasks.reobfJar.dependsOn(shadowJar)
+
+afterEvaluate {
+    def mainSourceSet = sourceSets.main
+    mainSourceSet.runtimeClasspath = mainSourceSet.output + mainSourceSet.runtimeClasspath
+
+    tasks.withType(JavaExec).configureEach { execTask ->
+        execTask.classpath = mainSourceSet.output + execTask.classpath
+    }
+}
+
+def getAssetsTask = tasks.findByName("getAssets")
+if (getAssetsTask != null) {
+    getAssetsTask.doFirst { theTask ->
+        File assetsRoot = theTask.getAssetsDir()
+        File indexFile = theTask.getAssetsIndex()
+        File objectsDir = new File(assetsRoot, "objects")
+
+        if (!indexFile.isFile()) {
+            logger.warn("seedAssets: 找不到素材索引 ${indexFile}，跳过补全")
+            return
+        }
+
+        def index = new groovy.json.JsonSlurper().parse(indexFile)
+        if (index.virtual) {
+            logger.warn("seedAssets: 该素材索引是 virtual 的，交给原任务处理")
+            return
+        }
+
+        int downloaded = 0
+        int skipped = 0
+        int failed = 0
+        int total = index.objects.size()
+
+        index.objects.each { String name, entry ->
+            String hash = entry.hash.toString()
+            long size = (entry.size as Number).toLong()
+            String prefix = hash.substring(0, 2)
+            File target = new File(objectsDir, "${prefix}/${hash}")
+
+            if (target.isFile() && target.length() == size) {
+                skipped++
+                return
+            }
+
+            target.parentFile.mkdirs()
+            File tmp = new File(target.parentFile, "${hash}.part")
+            try {
+                URLConnection conn = new URL("https://resources.download.minecraft.net/${prefix}/${hash}").openConnection()
+                conn.connectTimeout = 15000
+                conn.readTimeout = 60000
+                conn.inputStream.withStream { input ->
+                    tmp.withOutputStream { out -> out << input }
+                }
+                if (tmp.length() != size) {
+                    throw new IOException("大小校验失败: ${tmp.length()} != ${size}")
+                }
+                if (target.exists() && !target.delete()) {
+                    throw new IOException("无法删除旧文件 ${target}")
+                }
+                if (!tmp.renameTo(target)) {
+                    throw new IOException("无法重命名为 ${target}")
+                }
+                downloaded++
+                if (downloaded % 50 == 0) {
+                    logger.lifecycle("seedAssets: 已补全 ${downloaded} 个素材 (${skipped + downloaded}/${total})")
+                }
+            } catch (Exception e) {
+                failed++
+                if (tmp.exists()) {
+                    tmp.delete()
+                }
+                logger.warn("seedAssets: ${name} 补全失败: ${e.message}")
+            }
+        }
+
+        logger.lifecycle("seedAssets: 新下载 ${downloaded} 个，已缓存跳过 ${skipped} 个，失败 ${failed} 个 (共 ${total} 个)")
+        if (failed > 0) {
+            throw new GradleException("有 ${failed} 个素材下载失败，请检查网络后重试")
+        }
+    }
+}
+
+afterEvaluate {
+    def reobfShadow = tasks.findByName("reobfShadowJar")
+    if (reobfShadow != null) {
+        reobfShadow.doLast {
+            def depJars = project.configurations.nested.files.sort { it.name }
+            if (depJars.isEmpty()) {
+                return
+            }
+
+            File jarFile = shadowJar.archiveFile.get().asFile
+            File tempFile = new File(jarFile.parentFile, jarFile.name + ".tmp")
+
+            def nestedEntries = depJars.collect { "META-INF/jar/" + it.name }
+            def zip = new java.util.zip.ZipFile(jarFile)
+
+            boolean alreadyEmbedded = nestedEntries.every { zip.getEntry(it) != null }
+
+            java.util.jar.Manifest manifest
+            def manifestEntry = zip.getEntry("META-INF/MANIFEST.MF")
+            manifest = manifestEntry != null
+                    ? new java.util.jar.Manifest(zip.getInputStream(manifestEntry))
+                    : new java.util.jar.Manifest()
+
+            if (alreadyEmbedded) {
+                zip.close()
+                logger.lifecycle("embedNestedDeps: 依赖已存在，跳过（" + nestedEntries.join(", ") + "）")
+                return
+            }
+
+            tempFile.withOutputStream { os ->
+                def zos = new java.util.zip.ZipOutputStream(os)
+                zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"))
+                manifest.write(zos)
+                zos.closeEntry()
+
+                zip.entries().each { e ->
+                    if (e.directory || e.name.equalsIgnoreCase("META-INF/MANIFEST.MF")) {
+                        return
+                    }
+                    zos.putNextEntry(new java.util.zip.ZipEntry(e.name))
+                    zip.getInputStream(e).withStream { input -> zos << input }
+                    zos.closeEntry()
+                }
+
+                depJars.each { d ->
+                    zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/jar/" + d.name))
+                    d.withInputStream { input -> zos << input }
+                    zos.closeEntry()
+                }
+                zos.finish()
+                zos.close()
+            }
+            zip.close()
+
+            if (!jarFile.delete() || !tempFile.renameTo(jarFile)) {
+                throw new GradleException("embedNestedDeps: 无法写回 ${jarFile}")
+            }
+            logger.lifecycle("embedNestedDeps: 已嵌入 ${depJars.size()} 个依赖 jar")
+            nestedEntries.each { logger.lifecycle("  " + it) }
+        }
+    }
+}
+tasks.register("printCp") {
+    doLast { println("CP=" + sourceSets.main.runtimeClasspath.asPath) }
+}
