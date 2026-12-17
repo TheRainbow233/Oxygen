@@ -1035,7 +1035,7 @@ object BlurEngine {
     }
 
     private fun readShader(name: String): String {
-        val path = "/assets/minecraft/Oxygen/shaders/blur/$name"
+        val path = "/assets/oxygen/shaders/blur/$name"
         val stream = BlurEngine::class.java.getResourceAsStream(path)
             ?: throw IllegalStateException("缺少着色器资源 $path")
         return stream.bufferedReader().use { it.readText() }

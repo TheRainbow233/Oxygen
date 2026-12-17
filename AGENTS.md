@@ -21,6 +21,7 @@ gradlew-jdk8.cmd runClient                      # 本地启动客户端
 - 构建产物为单个 jar，第三方库以独立 jar 放在 `META-INF/jar/` 下，不摊平、不改包名。
 - `kapt` 任务被显式禁用：**Mixin 类必须写在 `src/main/java`**，由 `compileJava` 的注解处理器生成 `mixins.oxygen.refmap.json`；不要在 Kotlin 里写 `@Mixin`。
 - 新增 Mixin 类后必须注册到 `src/main/resources/mixins.oxygen.json`，并重新编译确认 refmap 生成成功。
+- 资源根路径统一为 `src/main/resources/assets/oxygen/`（下含 `fonts/`、`mainmenu/`、`lang/`、`shaders/`）。不要再往 `assets/minecraft/` 下放任何资源；`ResourceLocation` 一律用 `new ResourceLocation("oxygen", "<path>")`（域 `oxygen`，不要用默认的 `minecraft` 域），直接读 classpath 流时用 `/assets/oxygen/...`。
 - 涉及 Mixin / 渲染 / 启动流程的改动，至少跑一次 `runClient` 验证进游戏不崩。
 
 ## 源码布局与分层边界

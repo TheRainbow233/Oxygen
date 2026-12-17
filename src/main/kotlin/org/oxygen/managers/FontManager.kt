@@ -3,8 +3,7 @@ package org.oxygen.managers
 import org.oxygen.Oxygen
 import org.oxygen.gui.font.OFontRenderer
 import org.oxygen.module.modules.client.Client
-import net.minecraft.client.Minecraft
-import net.minecraft.util.ResourceLocation
+import org.oxygen.utils.Assets
 import java.awt.Font
 import java.io.File
 
@@ -88,9 +87,8 @@ class FontManager {
             }
         }
         return try {
-            val stream = Minecraft.getMinecraft().resourceManager
-                .getResource(ResourceLocation("Oxygen/fonts/$name"))
-                .inputStream
+            val stream = Assets.stream("fonts/$name")
+                ?: throw IllegalStateException("缺少字体资源 /assets/oxygen/fonts/$name")
             stream.use {
                 Font.createFont(Font.TRUETYPE_FONT, it).deriveFont(fontType, size.toFloat())
             }

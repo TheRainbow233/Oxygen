@@ -34,7 +34,7 @@ object HeadTextures {
         val key = "default_" + Integer.toHexString(name.lowercase().hashCode())
         cache[key]?.let { return it }
         val image = generateDefaultHead(name)
-        val location = ResourceLocation("oxygen/heads/$key")
+        val location = ResourceLocation("oxygen", "heads/$key")
         mc.renderEngine.loadTexture(location, DynamicTexture(image))
         cache[key] = location
         return location
@@ -46,7 +46,7 @@ object HeadTextures {
         val key = if (id.length == 32) id else "default_" + Integer.toHexString(name.lowercase().hashCode())
         cache[key]?.let { return it }
         val img = image ?: generateDefaultHead(name)
-        val location = ResourceLocation("oxygen/heads/$key")
+        val location = ResourceLocation("oxygen", "heads/$key")
         mc.renderEngine.loadTexture(location, DynamicTexture(img))
         cache[key] = location
         return location

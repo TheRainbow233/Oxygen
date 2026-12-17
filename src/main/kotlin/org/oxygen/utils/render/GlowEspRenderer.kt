@@ -19,7 +19,7 @@ object GlowEspRenderer {
 
     private val mc: Minecraft get() = Minecraft.getMinecraft()
 
-    private const val SHADER_DIR = "/assets/minecraft/oxygen/shaders/glow/"
+    private const val SHADER_DIR = "/assets/oxygen/shaders/glow/"
     private const val GL_CLAMP_TO_EDGE = 33071
 
     private var mask: Framebuffer? = null

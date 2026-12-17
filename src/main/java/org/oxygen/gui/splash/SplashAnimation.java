@@ -98,7 +98,7 @@ public final class SplashAnimation {
     private static void initialize() {
         Font base = new Font("SansSerif", Font.PLAIN, (int) FONT_SIZE);
         try (InputStream in = SplashAnimation.class
-                .getResourceAsStream("/assets/minecraft/oxygen/fonts/MiSans-Medium.ttf")) {
+                .getResourceAsStream("/assets/oxygen/fonts/MiSans-Medium.ttf")) {
             if (in != null) base = Font.createFont(Font.TRUETYPE_FONT, in);
         } catch (Throwable ignored) {
         }

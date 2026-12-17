@@ -5,6 +5,7 @@ import org.oxygen.gui.accounts.AccountsScreen
 import org.oxygen.module.modules.client.ClickGui
 import org.oxygen.gui.font.OFontRenderer
 import org.oxygen.utils.Lang
+import org.oxygen.utils.Assets
 import org.oxygen.utils.render.RenderUtil
 import net.minecraft.client.audio.PositionedSoundRecord
 import net.minecraft.client.gui.GuiMultiplayer
@@ -652,14 +653,14 @@ class MainMenu : GuiScreen() {
     }
 
     object Resource {
-        private val background = ResourceLocation("Oxygen/mainmenu/mainmenu.jpg")
-        private val flatBackground = ResourceLocation("Oxygen/mainmenu/mainmenu_flat_bg.jpg")
+        private const val MAIN_PATH = "mainmenu/mainmenu.jpg"
+        private const val FLAT_PATH = "mainmenu/mainmenu_flat_bg.jpg"
 
         @JvmStatic
-        fun getMainMenu(): ResourceLocation = background
+        fun getMainMenu(): ResourceLocation = Assets.texture(MAIN_PATH)
 
         @JvmStatic
-        fun getFlatBackground(): ResourceLocation = flatBackground
+        fun getFlatBackground(): ResourceLocation = Assets.texture(FLAT_PATH)
     }
 
     companion object {
