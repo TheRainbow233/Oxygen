@@ -319,6 +319,27 @@ public class Scaffold extends Module {
         event.setZ(event.getZ() * d);
     }
 
+    /** True while Scaffold is enabled and actively handling blocks in hand. */
+    public boolean isBridging() {
+        return getToggle() && active;
+    }
+
+    /** The block Scaffold would place right now: held block, or the auto-swap target. */
+    public ItemStack getCurrentBlock() {
+        if (mc.thePlayer == null) {
+            return null;
+        }
+        ItemStack held = mc.thePlayer.getHeldItem();
+        if (isScaffoldBlock(held)) {
+            return held;
+        }
+        if (!autoSwap.getValue()) {
+            return null;
+        }
+        int slot = findBlockSlot();
+        return slot < 0 ? null : mc.thePlayer.inventory.mainInventory[slot];
+    }
+
     @Override
     public void onEnable() {
         if (MinecraftWrapper.getPlayer() == null) {

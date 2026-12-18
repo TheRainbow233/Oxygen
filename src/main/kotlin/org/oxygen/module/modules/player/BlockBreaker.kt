@@ -30,8 +30,14 @@ import net.minecraft.block.BlockLiquid
 import net.minecraft.block.BlockStairs
 import net.minecraft.block.BlockTrapDoor
 import net.minecraft.block.BlockWall
+import net.minecraft.block.material.Material
+import net.minecraft.enchantment.Enchantment
+import net.minecraft.enchantment.EnchantmentHelper
 import net.minecraft.init.Blocks
+import net.minecraft.item.ItemStack
 import net.minecraft.network.play.client.C07PacketPlayerDigging
+import net.minecraft.network.play.client.C09PacketHeldItemChange
+import net.minecraft.potion.Potion
 import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.BlockPos
 import net.minecraft.util.EnumFacing
@@ -83,6 +89,10 @@ class BlockBreaker : Module() {
     private val scanDelay = DelayTimer()
     private var lastAggressivePos: BlockPos? = null
     private var lastAggressiveFace: EnumFacing? = null
+    private var instantPos: BlockPos? = null
+    private var instantFace: EnumFacing? = null
+    private var instantTicksLeft = 0
+    private var instantOriginalSlot = -1
 
     override fun onEnable() {
         clearState(true)
@@ -180,12 +190,138 @@ class BlockBreaker : Module() {
     }
 
     private fun handleInstant(t: BreakTarget) {
+        val pendingPos = instantPos
+        if (pendingPos != null) {
+            if (pendingPos != t.pos) {
+                abortInstant()
+                return
+            }
+            instantTicksLeft--
+            if (instantTicksLeft <= 0) {
+                sendDig(t.pos, t.face, C07PacketPlayerDigging.Action.STOP_DESTROY_BLOCK)
+                if (swing) mc.thePlayer.swingItem()
+                restoreInstantSlot()
+                instantPos = null
+                instantFace = null
+                instantTicksLeft = 0
+                breakDelay.reset()
+            } else if (swing) {
+                mc.thePlayer.swingItem()
+            }
+            return
+        }
+
         if (!breakDelay.hasPassed(delay)) return
         if (!isAimedAt(t)) return
+        val world = this.world ?: return
+        val block = world.getBlockState(t.pos).block
+        val hardness = try {
+            block.getBlockHardness(world, t.pos)
+        } catch (_: Throwable) {
+            -1f
+        }
+        if (hardness < 0f) return
+
+        val player = mc.thePlayer
+        val originalSlot = player.inventory.currentItem
+        val held = player.inventory.getCurrentItem()
+        val bestSlot = findBestInstantToolSlot(block, held)
+        val stack = if (bestSlot != -1) {
+            sendHeldSlot(bestSlot)
+            instantOriginalSlot = originalSlot
+            player.inventory.getStackInSlot(bestSlot)
+        } else {
+            instantOriginalSlot = -1
+            held
+        }
+        val ticks = instantBreakTicks(t.pos, block, stack)
         sendDig(t.pos, t.face, C07PacketPlayerDigging.Action.START_DESTROY_BLOCK)
-        sendDig(t.pos, t.face, C07PacketPlayerDigging.Action.STOP_DESTROY_BLOCK)
         if (swing) mc.thePlayer.swingItem()
-        breakDelay.reset()
+        instantPos = t.pos
+        instantFace = t.face
+        instantTicksLeft = ticks
+    }
+
+    private fun abortInstant() {
+        val pos = instantPos ?: return
+        val world = mc.theWorld
+        if (world != null && !world.getBlockState(pos).block.isAir(world, pos)) {
+            sendDig(pos, instantFace ?: EnumFacing.UP, C07PacketPlayerDigging.Action.ABORT_DESTROY_BLOCK)
+        }
+        restoreInstantSlot()
+        instantPos = null
+        instantFace = null
+        instantTicksLeft = 0
+    }
+
+    private fun restoreInstantSlot() {
+        if (instantOriginalSlot >= 0) {
+            sendHeldSlot(instantOriginalSlot)
+            instantOriginalSlot = -1
+        }
+    }
+
+    private fun sendHeldSlot(slot: Int) {
+        mc.netHandler.addToSendQueue(C09PacketHeldItemChange(slot))
+    }
+
+    private fun findBestInstantToolSlot(block: Block, held: ItemStack?): Int {
+        var bestSlot = -1
+        var bestSpeed = toolSpeed(held, block)
+        if (bestSpeed < 1.0f) bestSpeed = 1.0f
+        val inventory = mc.thePlayer.inventory
+        for (slot in 0..8) {
+            val stack = inventory.getStackInSlot(slot) ?: continue
+            if (stack === held) continue
+            val speed = toolSpeed(stack, block)
+            if (speed > bestSpeed + 1.0e-3f) {
+                bestSpeed = speed
+                bestSlot = slot
+            }
+        }
+        return bestSlot
+    }
+
+    private fun toolSpeed(stack: ItemStack?, block: Block): Float {
+        if (stack == null) return 1.0f
+        var speed = stack.getStrVsBlock(block)
+        if (speed > 1.0f) {
+            val efficiency = EnchantmentHelper.getEnchantmentLevel(Enchantment.efficiency.effectId, stack)
+            if (efficiency > 0) speed += (efficiency * efficiency + 1).toFloat()
+        }
+        return speed
+    }
+
+    private fun instantBreakTicks(pos: BlockPos, block: Block, stack: ItemStack?): Int {
+        val world = this.world ?: return 2
+        val player = this.player ?: return 2
+        val hardness = try {
+            block.getBlockHardness(world, pos)
+        } catch (_: Throwable) {
+            -1f
+        }
+        if (hardness <= 0f) return 2
+        var speed = toolSpeed(stack, block)
+        if (player.isPotionActive(Potion.digSpeed)) {
+            speed *= 1.0f + (player.getActivePotionEffect(Potion.digSpeed).amplifier + 1) * 0.2f
+        }
+        if (player.isPotionActive(Potion.digSlowdown)) {
+            val amplifier = player.getActivePotionEffect(Potion.digSlowdown).amplifier
+            speed *= when (amplifier) {
+                0 -> 0.3f
+                1 -> 0.09f
+                2 -> 0.0027f
+                else -> 8.1e-4f
+            }
+        }
+        if (player.isInsideOfMaterial(Material.water) && !EnchantmentHelper.getAquaAffinityModifier(player)) {
+            speed /= 5.0f
+        }
+        if (!player.onGround) speed /= 5.0f
+        val canHarvest = block.getMaterial().isToolNotRequired() || stack != null && stack.canHarvestBlock(block)
+        val progressPerTick = speed / hardness / (if (canHarvest) 30.0f else 100.0f)
+        if (progressPerTick <= 0.0f) return 2
+        return (ceil(1.0 / progressPerTick).toInt() + 1).coerceIn(2, 60)
     }
 
     private fun handleAggressive(t: BreakTarget) {
@@ -211,6 +347,7 @@ class BlockBreaker : Module() {
     }
 
     private fun clearState(sendAbort: Boolean) {
+        abortInstant()
         if (startedLegit) {
             startedLegit = false
             try {
@@ -235,25 +372,31 @@ class BlockBreaker : Module() {
         blocksSetting.containsBlock(block)
 
     private fun scanTarget(eyes: Vec3): BreakTarget? {
+        if (blocksSetting.value.isEmpty()) return null
         val player = this.player ?: return null
         val world = this.world ?: return null
-        val base = BlockPos(
-            MathHelper.floor_double(player.posX),
-            MathHelper.floor_double(player.posY),
-            MathHelper.floor_double(player.posZ)
-        )
+        val baseX = MathHelper.floor_double(player.posX)
+        val baseY = MathHelper.floor_double(player.posY)
+        val baseZ = MathHelper.floor_double(player.posZ)
         val r = ceil(range).toInt() + 1
         val rangeSq = (range + 0.5) * (range + 0.5)
+        val scanRangeSq = (range + 2.0) * (range + 2.0)
         val seenBeds = HashSet<BlockPos>()
+        val scanPos = BlockPos.MutableBlockPos()
         var best: BreakTarget? = null
 
         for (dx in -r..r) {
             for (dy in -r..r) {
                 for (dz in -r..r) {
-                    val pos = base.add(dx, dy, dz)
-                    val state = world.getBlockState(pos)
+                    val cx = baseX + dx + 0.5 - eyes.xCoord
+                    val cy = baseY + dy + 0.5 - eyes.yCoord
+                    val cz = baseZ + dz + 0.5 - eyes.zCoord
+                    if (cx * cx + cy * cy + cz * cz > scanRangeSq) continue
+                    scanPos.set(baseX + dx, baseY + dy, baseZ + dz)
+                    val state = world.getBlockState(scanPos)
                     val block = state.block
                     if (!isWatched(block)) continue
+                    val pos = BlockPos(baseX + dx, baseY + dy, baseZ + dz)
 
                     val candidate: BreakTarget?
                     if (block is BlockBed) {
@@ -324,10 +467,9 @@ class BlockBreaker : Module() {
         for (half in halves) {
             for (face in EnumFacing.values()) {
                 val adj = half.offset(face)
-                if (isOpenBlock(adj)) continue
                 val state = world.getBlockState(adj)
                 val block = state.block
-                if (isWatched(block) || block is BlockLiquid) continue
+                if (isWatched(block) || !isObstructive(adj, block)) continue
                 val hardness = try {
                     block.getBlockHardness(world, adj)
                 } catch (_: Throwable) {
@@ -342,6 +484,20 @@ class BlockBreaker : Module() {
                     blocker = BreakTarget(adj, closestFace(adj, eyes), aim, false, dist)
                     blockerHardness = hardness
                 }
+            }
+        }
+
+        val rayPoints = ArrayList<Vec3>(4)
+        for (half in halves) {
+            rayPoints.add(Vec3(half.x + 0.5, half.y + 0.5, half.z + 0.5))
+            rayPoints.add(Vec3(half.x + 0.5, half.y + 0.5625, half.z + 0.5))
+        }
+        val visibleBlocker = findVisibleBlocker(rayPoints, eyes, rangeSq)
+        if (visibleBlocker != null) {
+            val candidate = visibleBlocker.first
+            val hardness = visibleBlocker.second
+            if (blocker == null || hardness < blockerHardness || (hardness == blockerHardness && candidate.distanceSq < blocker.distanceSq)) {
+                blocker = candidate
             }
         }
         return blocker
@@ -368,10 +524,9 @@ class BlockBreaker : Module() {
         var blockerHardness = Float.MAX_VALUE
         for (face in EnumFacing.values()) {
             val adj = pos.offset(face)
-            if (isOpenBlock(adj)) continue
             val state = world.getBlockState(adj)
             val block = state.block
-            if (isWatched(block) || block is BlockLiquid) continue
+            if (isWatched(block) || !isObstructive(adj, block)) continue
             val hardness = try {
                 block.getBlockHardness(world, adj)
             } catch (_: Throwable) {
@@ -387,7 +542,53 @@ class BlockBreaker : Module() {
                 blockerHardness = hardness
             }
         }
+
+        val rayPoints = ArrayList<Vec3>(7)
+        rayPoints.add(Vec3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5))
+        for (face in EnumFacing.values()) rayPoints.add(faceAimPoint(pos, face))
+        val visibleBlocker = findVisibleBlocker(rayPoints, eyes, rangeSq)
+        if (visibleBlocker != null) {
+            val candidate = visibleBlocker.first
+            val hardness = visibleBlocker.second
+            if (blocker == null || hardness < blockerHardness || (hardness == blockerHardness && candidate.distanceSq < blocker.distanceSq)) {
+                blocker = candidate
+            }
+        }
         return blocker
+    }
+
+    private fun findVisibleBlocker(points: List<Vec3>, eyes: Vec3, rangeSq: Double): Pair<BreakTarget, Float>? {
+        val world = this.world ?: return null
+        var best: BreakTarget? = null
+        var bestHardness = Float.MAX_VALUE
+        for (point in points) {
+            val hit = raycastTo(point, range + 2.0) ?: continue
+            if (hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) continue
+            val pos = hit.blockPos ?: continue
+            val hitVec = hit.hitVec ?: continue
+            val state = world.getBlockState(pos)
+            val block = state.block
+            if (!isObstructive(pos, block) || isWatched(block)) continue
+            val hardness = try {
+                block.getBlockHardness(world, pos)
+            } catch (_: Throwable) {
+                -1f
+            }
+            if (hardness < 0f) continue
+            val dist = eyes.squareDistanceTo(hitVec)
+            if (dist > rangeSq) continue
+            if (best == null || hardness < bestHardness || (hardness == bestHardness && dist < best.distanceSq)) {
+                best = BreakTarget(pos, hit.sideHit, hitVec, false, dist)
+                bestHardness = hardness
+            }
+        }
+        return best?.let { it to bestHardness }
+    }
+
+    private fun isObstructive(pos: BlockPos, block: Block): Boolean {
+        val world = this.world ?: return false
+        if (block.isAir(world, pos) || block is BlockLiquid || block === Blocks.fire) return false
+        return block.getMaterial().blocksMovement()
     }
 
     private fun isTargetValid(t: BreakTarget, eyes: Vec3): Boolean {
@@ -398,7 +599,7 @@ class BlockBreaker : Module() {
         if (t.isTarget) {
             if (!isWatched(block)) return false
         } else {
-            if (isWatched(block) || isOpenBlock(t.pos)) return false
+            if (isWatched(block) || !isObstructive(t.pos, block)) return false
         }
         if (eyes.squareDistanceTo(t.aimPoint) > (range + 1.5) * (range + 1.5)) return false
         if (!throughWalls && !mode.equals("Aggressive", true) && !isVisible(t.pos, t.aimPoint)) return false
@@ -445,7 +646,8 @@ class BlockBreaker : Module() {
         val dz = point.zCoord - eye.zCoord
         val dist = sqrt(dx * dx + dy * dy + dz * dz)
         if (dist < 0.01) return null
-        val t = minOf(1.0, maxRange / dist)
+        val reach = if (dist <= maxRange) dist + RAY_OVERSHOOT else maxRange
+        val t = reach / dist
         val end = Vec3(eye.xCoord + dx * t, eye.yCoord + dy * t, eye.zCoord + dz * t)
         return world.rayTraceBlocks(eye, end, false, false, false)
     }
@@ -538,5 +740,9 @@ class BlockBreaker : Module() {
         ) return true
         return block is BlockChest || block is BlockDoor || block is BlockTrapDoor ||
                 block is BlockFence || block is BlockFenceGate || block is BlockWall || block is BlockStairs
+    }
+
+    private companion object {
+        private const val RAY_OVERSHOOT = 0.05
     }
 }

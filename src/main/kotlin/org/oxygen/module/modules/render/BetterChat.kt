@@ -5,7 +5,7 @@ import org.oxygen.module.Category
 import org.oxygen.module.Module
 import org.oxygen.module.setting.BooleanValue
 
-@ModuleInfo(name = "BetterChat", category = Category.Render)
+@ModuleInfo(name = "BetterChat", category = Category.Render, toggle = true)
 class BetterChat : Module() {
 
     val chatFont by setting(BooleanValue("ChatFont", true))

@@ -13,10 +13,8 @@ import org.oxygen.module.setting.ColorSetting
 import org.oxygen.module.setting.ModeValue
 import org.oxygen.module.setting.NumberValue
 import org.oxygen.utils.EntityUtils
-import org.oxygen.utils.Message
 import org.oxygen.utils.PlayerUtils
 import org.oxygen.utils.extensions.getDistanceToEntityBox
-import org.oxygen.utils.other.ServerUtils
 import org.oxygen.utils.render.ColorUtils
 import org.oxygen.utils.rotation.RotationManager
 import org.oxygen.utils.rotation.Rotation
@@ -35,6 +33,7 @@ import net.minecraft.util.BlockPos
 import net.minecraft.util.EnumFacing
 import net.minecraft.util.Vec3
 import org.lwjgl.opengl.GL11
+import org.oxygen.module.modules.client.Notification
 import java.awt.Color
 import java.util.*
 import java.util.concurrent.CopyOnWriteArrayList
@@ -64,6 +63,7 @@ class KillAura: Module() {
     private val blockType by setting(ModeValue("BlockType", "Pre", arrayOf("Pre", "Post")))
     private val autoblock by setting(BooleanValue("AutoBlock", true))
     private val blockOnlyStill by setting(BooleanValue("BlockOnlyStill", false))
+    private val scaffoldPass by setting(BooleanValue("ScaffoldPass", false))
     private val esp by setting(BooleanValue("ESP", true))
     private val espColor by setting(
         ModeValue("ESPColor", "White", arrayOf("White", "Blue", "Purple", "Red", "Green", "Custom"))
@@ -124,8 +124,8 @@ class KillAura: Module() {
     fun onUpdate(event: MotionEvent) {
         displayName = attackMode
         if (event.motionType == MotionEvent.MotionType.PRE) {
-            if (Oxygen.moduleManager.getModule("Scaffold")!!.toggle && ServerUtils.INSTANCE.isOnHypixel) {
-                Message.tellPlayer("KillAura", "检测到Scaffold开启，已自动关闭")
+            if (Oxygen.moduleManager.getModule("Scaffold")!!.toggle && scaffoldPass) {
+                Notification.info("KillAura", "检测到Scaffold开启，已自动关闭")
                 this.toggle = false
                 return
             }

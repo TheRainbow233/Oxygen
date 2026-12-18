@@ -91,8 +91,10 @@ object InvUtils {
             return -1
         }
 
-    fun getArmorScore(itemStack: ItemStack): Float {
-        if (itemStack.item !is ItemArmor) return -1f
+    const val ARMOR_DURABILITY_THRESHOLD = 0.15f
+
+    fun getArmorScore(itemStack: ItemStack?): Float {
+        if (itemStack == null || itemStack.item !is ItemArmor) return -1f
 
         val itemArmor = itemStack.item as ItemArmor
         var score = 0f
@@ -105,7 +107,19 @@ object InvUtils {
 
         score += (protection * 0.2).toFloat()
 
+        val durability = getDurabilityRatio(itemStack)
+        if (durability < ARMOR_DURABILITY_THRESHOLD) {
+            score *= durability / ARMOR_DURABILITY_THRESHOLD
+        }
+
         return score
+    }
+
+    fun getDurabilityRatio(itemStack: ItemStack?): Float {
+        if (itemStack == null || !itemStack.isItemStackDamageable()) return 1f
+        val maxDamage = itemStack.maxDamage
+        if (maxDamage <= 0) return 1f
+        return ((maxDamage - itemStack.itemDamage).coerceAtLeast(0)).toFloat() / maxDamage
     }
 
     fun hasWeapon(): Boolean {

@@ -7,7 +7,6 @@ import org.oxygen.module.modules.client.HUD
 import org.oxygen.module.modules.combat.KillAura
 import org.oxygen.utils.render.BlurEngine
 import net.minecraft.client.entity.AbstractClientPlayer
-import net.minecraft.client.gui.GuiChat
 import net.minecraft.client.gui.ScaledResolution
 import net.minecraft.client.renderer.GlStateManager
 import net.minecraft.client.renderer.OpenGlHelper
@@ -31,37 +30,36 @@ import kotlin.math.sin
 class TargetHudRenderer(private val module: TargetHUD) {
 
     companion object {
-        private const val MARGIN = 10f
-        private const val EDGE = 20f
-        private const val PAD = 9f
+        private const val PAD_L = 6f
+        private const val PAD_R = 7f
         private const val AVATAR = 30f
         private const val AVATAR_RADIUS = 10f
-        private const val AVATAR_GAP = 9f
-        private const val MIN_WIDTH = 152f
-        private const val MAX_WIDTH = 232f
-        private const val MIN_BAR_WIDTH = 86f
-        private const val HEIGHT = 48f
-        private const val RADIUS = 16f
-        private const val NAME_Y = 16f
-        private const val CHIP_HEIGHT = 14f
-        private const val BAR_Y = 24f
-        private const val BAR_HEIGHT = 6f
-        private const val STATS_Y = 37f
-        private const val BLUR_COVERAGE = 0.62f
+        private const val AVATAR_Y = 6f
+        private const val AVATAR_CENTER = PAD_L + AVATAR / 2f
+        private const val GAP = 7f
+        private const val CONTENT_X = PAD_L + AVATAR + GAP
+        private const val CONTENT_MIN = 68f
+        private const val CONTENT_MAX = 112f
+        private const val HEIGHT = 42f
+        private const val RADIUS = 13f
+        private const val BAR_H = 5f
+        private const val BAR_GAP = 3f
+        private const val HP_GAP = 1f
+        private const val BODY_GAP = 6f
+        private const val EDGE = 8f
+        private const val MIN_CARD_WIDTH = PAD_L + AVATAR + GAP + CONTENT_MIN + PAD_R
+        private const val BLUR_COVERAGE = 0.68f
         private const val OFF_SCREEN_MARGIN = 28f
         private const val SWITCH_HOLD_MS = 160L
-        private const val AVATAR_CENTER = PAD + AVATAR / 2f
-        private const val CONTENT_X = PAD + AVATAR + AVATAR_GAP
         private const val HIT_SHRINK = 0.16f
         private const val BURST_PER_HIT = 6.9f
-        private const val FONT_HEADLINE = 14
-        private const val FONT_CAPTION = 10
-        private const val FONT_MICRO = 9
+        private const val FONT_NAME = 13
+        private const val FONT_HP = 10
+        private const val FONT_HP_SUFFIX = 7
+        private const val HP_SUFFIX_GAP = 2f
         private const val ALIGN_LEFT = 0
         private const val ALIGN_CENTER = 1
         private const val ALIGN_RIGHT = 2
-
-        private val ICONS = ResourceLocation("textures/gui/icons.png")
 
         private val PRIMARY = Color(255, 255, 255)
         private val SECONDARY_CONTAINER = Color(25, 25, 25)
@@ -69,7 +67,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
         private val TERTIARY = Color(0xE2, 0x9B, 0xB2)
         private val ERROR = Color(0xFF, 0xB3, 0xAA)
         private val ON_SURFACE = Color(0xE6, 0xE1, 0xE7)
-        private val ON_SURFACE_VARIANT = Color(0xCA, 0xC4, 0xCF)
+        private val HP_SUFFIX = Color(0xB7, 0xB1, 0xC2)
         private val SURFACE_CONTAINER_HIGH = Color(0x25, 0x22, 0x29)
         private val SURFACE_CONTAINER_HIGHEST = Color(0x2E, 0x2B, 0x32)
 
@@ -82,7 +80,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
         (Oxygen.moduleManager.getModule("HUD") as? HUD)?.blur ?: true
 
     private val visAnim = Anim(0f)
-    private val widthAnim = Anim(MIN_WIDTH)
+    private val widthAnim = Anim(MIN_CARD_WIDTH)
     private val contentAnim = Anim(1f)
     private val healthFillAnim = Anim(0f)
     private val healthLagAnim = Anim(0f)
@@ -102,9 +100,8 @@ class TargetHudRenderer(private val module: TargetHUD) {
     private var health = 0f
     private var maxHealth = 20f
     private var absorption = 0f
-    private var armor = 0
-    private var distance = 0.0
     private var cachedSkin: ResourceLocation? = null
+    private var isPlayerTarget = false
 
     private var cardX = 0f
     private var cardY = 0f
@@ -115,13 +112,16 @@ class TargetHudRenderer(private val module: TargetHUD) {
     private val projectionBuf = BufferUtils.createFloatBuffer(16)
     private val viewportBuf = BufferUtils.createIntBuffer(16)
     private val screenBuf = BufferUtils.createFloatBuffer(3)
+    private val edgeBuf = BufferUtils.createFloatBuffer(3)
     private var projX = 0f
     private var projY = 0f
+    private var projHalfWidth = 0f
     private var hasProj = false
 
     private fun updateProjection(target: EntityLivingBase?, partialTicks: Float) {
         if (target == null) {
             hasProj = false
+            projHalfWidth = 0f
             return
         }
         val pt = partialTicks.toDouble()
@@ -130,20 +130,32 @@ class TargetHudRenderer(private val module: TargetHUD) {
         val py = target.lastTickPosY + (target.posY - target.lastTickPosY) * pt + target.height.toDouble() * 0.5
         val pz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * pt
 
+        var rightX = 0.0
+        var rightZ = 0.0
         val view = mc.renderViewEntity
         if (view != null) {
             val look = view.getLook(partialTicks)
             val dot = look.dotProduct(Vec3(px - rm.viewerPosX, py - rm.viewerPosY, pz - rm.viewerPosZ))
             if (dot <= 0.1) {
                 hasProj = false
+                projHalfWidth = 0f
                 return
             }
+            val horizontal = Math.sqrt(look.xCoord * look.xCoord + look.zCoord * look.zCoord)
+            if (horizontal > 1.0E-4) {
+                rightX = -look.zCoord / horizontal
+                rightZ = look.xCoord / horizontal
+            }
         }
+        val halfWorld = target.width * 0.5
+        val ex = px + rightX * halfWorld
+        val ez = pz + rightZ * halfWorld
 
         modelViewBuf.clear()
         projectionBuf.clear()
         viewportBuf.clear()
         screenBuf.clear()
+        edgeBuf.clear()
 
         val prevMatrixMode = GL11.glGetInteger(GL11.GL_MATRIX_MODE)
         GL11.glMatrixMode(GL11.GL_PROJECTION)
@@ -151,6 +163,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
         GL11.glMatrixMode(GL11.GL_MODELVIEW)
         GL11.glPushMatrix()
         val ok: Boolean
+        val okEdge: Boolean
         try {
             GL11.glLoadIdentity()
             mc.entityRenderer.setupCameraTransform(partialTicks, 0)
@@ -166,6 +179,15 @@ class TargetHudRenderer(private val module: TargetHUD) {
                 (pz - rm.viewerPosZ).toFloat(),
                 modelViewBuf, projectionBuf, viewportBuf, screenBuf
             )
+            modelViewBuf.rewind()
+            projectionBuf.rewind()
+            viewportBuf.rewind()
+            okEdge = GLU.gluProject(
+                (ex - rm.viewerPosX).toFloat(),
+                (py - rm.viewerPosY).toFloat(),
+                (ez - rm.viewerPosZ).toFloat(),
+                modelViewBuf, projectionBuf, viewportBuf, edgeBuf
+            )
         } finally {
             GL11.glMatrixMode(GL11.GL_PROJECTION)
             GL11.glPopMatrix()
@@ -175,11 +197,13 @@ class TargetHudRenderer(private val module: TargetHUD) {
         }
         if (!ok) {
             hasProj = false
+            projHalfWidth = 0f
             return
         }
         val depth = screenBuf.get(2)
         if (depth !in 0f..1f) {
             hasProj = false
+            projHalfWidth = 0f
             return
         }
         val sr = ScaledResolution(mc)
@@ -190,10 +214,16 @@ class TargetHudRenderer(private val module: TargetHUD) {
             || sy < -OFF_SCREEN_MARGIN || sy > sr.scaledHeight + OFF_SCREEN_MARGIN
         ) {
             hasProj = false
+            projHalfWidth = 0f
             return
+        }
+        var halfW = 0f
+        if (okEdge && edgeBuf.get(2) in 0f..1f) {
+            halfW = Math.abs(edgeBuf.get(0) / scale - sx).toFloat()
         }
         projX = sx
         projY = sy
+        projHalfWidth = halfW
         hasProj = true
     }
 
@@ -211,7 +241,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
         updateTarget(target, now, delta, partialTicks)
         updateProjection(target, partialTicks)
 
-        val active = entity != null
+        val active = entity != null && (lostAt != 0L || (target != null && hasProj))
         visAnim.to(
             if (active) 1f else 0f,
             if (active) 180f else 200f,
@@ -226,7 +256,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
         }
 
         val targetWidth = cardWidth()
-        widthAnim.to(targetWidth, 220f, Ease.EMPHASIZED_DECELERATE)
+        widthAnim.to(targetWidth, 200f, Ease.EMPHASIZED_DECELERATE)
         widthAnim.update(delta)
         val layoutWidth = widthAnim.value()
         val cardW = layoutWidth * scale
@@ -244,8 +274,19 @@ class TargetHudRenderer(private val module: TargetHUD) {
         if (!bgDrawn) {
             drawRoundedRect(
                 cardX, cardY, cardW, cardH, RADIUS * scale,
-                scaleAlpha(withAlpha(SURFACE_CONTAINER_HIGH, 0.92f), fade)
+                scaleAlpha(withAlpha(SURFACE_CONTAINER_HIGH, 0.93f), fade)
             )
+        }
+
+        if (fade > 0.002f) {
+            val lowFactor = lowHealthAnim.value().coerceIn(0f, 1f)
+            val pulse = 0.55f + 0.45f * (0.5f + 0.5f * sin((now % 1600L) / 1600.0 * Math.PI * 2.0).toFloat())
+            val borderEmphasis = max(hitVisual.coerceIn(0f, 1f), lowFactor * pulse).coerceIn(0f, 1f)
+            val borderColor = scaleAlpha(
+                mixSrgb(Color.WHITE, HIT_RED, borderEmphasis),
+                (0.10f + 0.26f * borderEmphasis) * fade
+            )
+            drawRoundedOutline(cardX, cardY, cardW, cardH, RADIUS * scale, max(1f, scale), borderColor)
         }
 
         val centerX = cardX + cardW / 2f
@@ -325,14 +366,9 @@ class TargetHudRenderer(private val module: TargetHUD) {
         health = target.health
         maxHealth = max(target.maxHealth, 1f)
         absorption = max(target.absorptionAmount, 0f)
-        armor = target.totalArmorValue
-        cachedSkin = (target as? AbstractClientPlayer)?.locationSkin
-        val player = mc.thePlayer
-        distance = if (player != null && target !== player) {
-            target.getDistanceToEntity(player).toDouble()
-        } else {
-            0.0
-        }
+        val clientPlayer = target as? AbstractClientPlayer
+        isPlayerTarget = clientPlayer != null
+        cachedSkin = clientPlayer?.locationSkin
         healthFillAnim.to(healthRatio(), 250f, Ease.DECELERATE)
         healthLagAnim.to(healthRatio(), 650f, Ease.DECELERATE)
     }
@@ -369,17 +405,21 @@ class TargetHudRenderer(private val module: TargetHUD) {
 
     private fun healthRatio(): Float = (health / max(maxHealth, 1f)).coerceIn(0f, 1f)
 
-    private fun cardWidth(): Float {
-        val chipWidth = if (module.showDistance) distanceChipWidth() + 8f else 0f
-        val nameWidth = min(Oxygen.fontmanager.font(FONT_HEADLINE).getStringWidth(cachedName).toFloat(), 100f)
-        val contentWidth = CONTENT_X + max(nameWidth + chipWidth, MIN_BAR_WIDTH) + PAD
-        return contentWidth.coerceIn(MIN_WIDTH, MAX_WIDTH)
+    private fun healthValueText(): String = String.format(Locale.ROOT, "%.1f", health)
+
+    private fun healthTextWidth(): Float {
+        if (!module.showHealth) return 0f
+        val valueWidth = Oxygen.fontmanager.font(FONT_HP).getStringWidth(healthValueText()).toFloat()
+        val suffixWidth = Oxygen.fontmanager.font(FONT_HP_SUFFIX).getStringWidth("HP").toFloat()
+        return valueWidth + HP_SUFFIX_GAP + suffixWidth
     }
 
-    private fun distanceChipWidth(): Float =
-        Oxygen.fontmanager.font(FONT_MICRO).getStringWidth(distanceText()).toFloat() + 10f
+    private fun contentWidth(): Float {
+        val nameWidth = Oxygen.fontmanager.font(FONT_NAME).getStringWidth(cachedName).toFloat()
+        return max(nameWidth, healthTextWidth()).coerceIn(CONTENT_MIN, CONTENT_MAX)
+    }
 
-    private fun distanceText(): String = String.format(Locale.ROOT, "%.1fm", distance)
+    private fun cardWidth(): Float = PAD_L + AVATAR + GAP + contentWidth() + PAD_R
 
     private fun updateCardPosition(
         sr: ScaledResolution,
@@ -390,19 +430,18 @@ class TargetHudRenderer(private val module: TargetHUD) {
     ) {
         val screenW = sr.scaledWidth.toFloat()
         val screenH = sr.scaledHeight.toFloat()
-        val maxX = max(0f, screenW - cardW - EDGE)
-        val maxY = max(0f, screenH - cardH - EDGE)
-        val homeX = MARGIN + maxX * (module.positionX.toFloat().coerceIn(0f, 100f) / 100f)
-        val homeY = MARGIN + maxY * (module.positionY.toFloat().coerceIn(0f, 100f) / 100f)
-        val chatOpen = mc.currentScreen is GuiChat
+        val uiScale = cardH / HEIGHT
+        val edge = EDGE * uiScale
+        val follow = entity != null && lostAt == 0L && hasProj
+        val leftSide = module.side.equals("Left", ignoreCase = true)
 
-        var desiredX = homeX
-        var desiredY = homeY
-        var follow = false
-        if (!chatOpen && entity != null && lostAt == 0L && hasProj) {
-            desiredX = (projX - cardW / 2f).coerceIn(MARGIN, max(MARGIN, screenW - cardW - MARGIN))
-            desiredY = (projY - cardH / 2f).coerceIn(MARGIN, max(MARGIN, screenH - cardH - MARGIN))
-            follow = true
+        var desiredX = cardX
+        var desiredY = cardY
+        if (follow) {
+            val offset = projHalfWidth + BODY_GAP * uiScale
+            val rawX = if (leftSide) projX - offset - cardW else projX + offset
+            desiredX = rawX.coerceIn(edge, max(edge, screenW - cardW - edge))
+            desiredY = (projY - cardH / 2f).coerceIn(edge, max(edge, screenH - cardH - edge))
         }
 
         val lingering = lostAt != 0L
@@ -410,10 +449,12 @@ class TargetHudRenderer(private val module: TargetHUD) {
         val hidden = entity == null
 
         if (!cardPlaced) {
-            cardX = if (chatOpen || !follow) homeX else desiredX
-            cardY = if (chatOpen || !follow) homeY else desiredY
+            if (follow) {
+                cardX = desiredX
+                cardY = desiredY
+            }
             cardPlaced = true
-        } else if (hidden || lingering || switching) {
+        } else if (hidden || lingering || switching || !follow) {
         } else {
             val blend = 1f - exp(-delta / 70f)
             cardX += (desiredX - cardX) * blend
@@ -425,30 +466,43 @@ class TargetHudRenderer(private val module: TargetHUD) {
         drawAvatar(alpha)
 
         val contentX = CONTENT_X
-        val right = layoutWidth - PAD
-        val chipWidth = if (module.showDistance) distanceChipWidth() else 0f
-        val nameWidth = right - contentX - (if (chipWidth > 0f) chipWidth + 8f else 0f)
-        val label = truncateText(FONT_HEADLINE, cachedName, max(20f, nameWidth))
-        drawText(FONT_HEADLINE, label, contentX, NAME_Y, scaleAlpha(ON_SURFACE, alpha), ALIGN_LEFT)
+        val contentW = max(1f, layoutWidth - contentX - PAD_R)
+        val low = lowHealthAnim.value().coerceIn(0f, 1f)
+        val nameFont = Oxygen.fontmanager.font(FONT_NAME)
+        val nameH = nameFont.getHeight().toFloat()
+        val hpFont = Oxygen.fontmanager.font(FONT_HP)
+        val hpH = hpFont.getHeight().toFloat()
+        val hpVisible = module.showHealth
+        val hpBlock = if (hpVisible) HP_GAP + hpH else 0f
+        val blockH = nameH + hpBlock + BAR_GAP + BAR_H
+        val top = (HEIGHT - blockH) / 2f
+        val nameCenterY = top + nameH / 2f
+        val hpCenterY = top + nameH + HP_GAP + hpH / 2f
+        val barY = top + nameH + hpBlock + BAR_GAP
 
-        if (chipWidth > 0f) {
-            val chipX = right - chipWidth
-            drawRoundedRect(
-                chipX, NAME_Y - CHIP_HEIGHT / 2f, chipWidth, CHIP_HEIGHT, CHIP_HEIGHT / 2f,
-                scaleAlpha(SECONDARY_CONTAINER, alpha)
-            )
+        val label = truncateText(FONT_NAME, cachedName, contentW)
+        drawText(FONT_NAME, label, contentX, nameCenterY, scaleAlpha(ON_SURFACE, alpha), ALIGN_LEFT)
+
+        if (hpVisible) {
+            val hpText = healthValueText()
+            val valueWidth = hpFont.getStringWidth(hpText).toFloat()
+            val suffixFont = Oxygen.fontmanager.font(FONT_HP_SUFFIX)
+            val suffixCenterY = hpCenterY + (hpFont.getHeight() - suffixFont.getHeight()) / 2f
+            drawText(FONT_HP, hpText, contentX, hpCenterY, scaleAlpha(mixSrgb(PRIMARY, ERROR, low), alpha), ALIGN_LEFT)
             drawText(
-                FONT_MICRO, distanceText(), chipX + chipWidth / 2f, NAME_Y,
-                scaleAlpha(ON_SECONDARY_CONTAINER, alpha), ALIGN_CENTER
+                FONT_HP_SUFFIX, "HP", contentX + valueWidth + HP_SUFFIX_GAP, suffixCenterY,
+                scaleAlpha(mixSrgb(HP_SUFFIX, ERROR, low), alpha), ALIGN_LEFT
             )
         }
 
-        drawHealthBar(contentX, right - contentX, alpha)
-        drawStats(contentX, right, alpha)
+        drawHealthBar(contentX, barY, contentW, alpha)
         particles.render(alpha)
     }
 
     private fun drawAvatar(alpha: Float) {
+        if (!isPlayerTarget) {
+            return
+        }
         val hit = hitVisual.coerceIn(0f, 1f)
         val squash = 1f - HIT_SHRINK * hit
         val pushed = squash < 0.999f
@@ -460,7 +514,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
         }
         try {
             drawRoundedRect(
-                PAD, PAD, AVATAR, AVATAR, AVATAR_RADIUS,
+                PAD_L, AVATAR_Y, AVATAR, AVATAR, AVATAR_RADIUS,
                 scaleAlpha(SECONDARY_CONTAINER, alpha)
             )
             val skin = cachedSkin
@@ -471,7 +525,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
                     Color.WHITE
                 }
                 drawTextureSubrect(
-                    skin, PAD + 2f, PAD + 2f, AVATAR - 4f, AVATAR - 4f,
+                    skin, PAD_L + 2f, AVATAR_Y + 2f, AVATAR - 4f, AVATAR - 4f,
                     8f / 64f, 8f / 64f, 16f / 64f, 16f / 64f,
                     scaleAlpha(tint, alpha), nearest = true
                 )
@@ -482,7 +536,7 @@ class TargetHudRenderer(private val module: TargetHUD) {
                 } else {
                     ON_SECONDARY_CONTAINER
                 }
-                drawText(FONT_HEADLINE, letter, AVATAR_CENTER, AVATAR_CENTER, scaleAlpha(base, alpha), ALIGN_CENTER)
+                drawText(FONT_NAME, letter, AVATAR_CENTER, AVATAR_CENTER, scaleAlpha(base, alpha), ALIGN_CENTER)
             }
             if (hit > 0.01f) {
                 TargetHudParticles.halo(
@@ -497,50 +551,32 @@ class TargetHudRenderer(private val module: TargetHUD) {
         }
     }
 
-    private fun drawHealthBar(barX: Float, barWidth: Float, alpha: Float) {
+    private fun drawHealthBar(barX: Float, barY: Float, barWidth: Float, alpha: Float) {
         val fill = healthFillAnim.value().coerceIn(0f, 1f)
         val lag = healthLagAnim.value().coerceIn(0f, 1f)
         val low = lowHealthAnim.value().coerceIn(0f, 1f)
         val fillColor = mixSrgb(PRIMARY, ERROR, low)
         val track = mixLinear(SURFACE_CONTAINER_HIGH, SURFACE_CONTAINER_HIGHEST, 0.9f)
 
-        drawRoundedRect(barX, BAR_Y, barWidth, BAR_HEIGHT, BAR_HEIGHT / 2f, scaleAlpha(track, alpha))
+        drawRoundedRect(barX, barY, barWidth, BAR_H, BAR_H / 2f, scaleAlpha(track, alpha))
 
         if (lag > fill + 0.002f) {
             drawRoundedRect(
-                barX, BAR_Y, barWidth * lag, BAR_HEIGHT, BAR_HEIGHT / 2f,
+                barX, barY, barWidth * lag, BAR_H, BAR_H / 2f,
                 scaleAlpha(withAlpha(ERROR, 0.55f), alpha)
             )
         }
         if (fill > 0.002f) {
             drawRoundedRect(
-                barX, BAR_Y, barWidth * fill, BAR_HEIGHT, BAR_HEIGHT / 2f,
+                barX, barY, barWidth * fill, BAR_H, BAR_H / 2f,
                 scaleAlpha(fillColor, alpha)
             )
         }
         val absorb = (absorption / maxHealth).coerceIn(0f, 1f - fill)
         if (absorb > 0.002f) {
             drawRoundedRect(
-                barX + barWidth * fill, BAR_Y, barWidth * absorb, BAR_HEIGHT, BAR_HEIGHT / 2f,
+                barX + barWidth * fill, barY, barWidth * absorb, BAR_H, BAR_H / 2f,
                 scaleAlpha(TERTIARY, alpha)
-            )
-        }
-    }
-
-    private fun drawStats(contentX: Float, right: Float, alpha: Float) {
-        val textColor = scaleAlpha(withAlpha(ON_SURFACE_VARIANT, 0.82f), alpha)
-        if (module.showHealth) {
-            val text = String.format(Locale.ROOT, "%.1f / %d", health, maxHealth.roundToInt())
-            drawText(FONT_CAPTION, text, contentX, STATS_Y, textColor, ALIGN_LEFT)
-        }
-        if (module.showArmor && armor > 0) {
-            val text = armor.toString()
-            val textWidth = Oxygen.fontmanager.font(FONT_CAPTION).getStringWidth(text).toFloat()
-            drawText(FONT_CAPTION, text, right, STATS_Y, textColor, ALIGN_RIGHT)
-            drawTextureSubrect(
-                ICONS, right - textWidth - 8f - 4.5f, STATS_Y - 4.5f, 9f, 9f,
-                34f / 256f, 9f / 256f, 43f / 256f, 18f / 256f,
-                textColor, nearest = true
             )
         }
     }
@@ -622,6 +658,61 @@ class TargetHudRenderer(private val module: TargetHUD) {
             restoreTexture(hadTexture)
             if (hadCull) GlStateManager.enableCull() else GlStateManager.disableCull()
         }
+    }
+
+    private fun drawRoundedOutline(
+        x: Float, y: Float, w: Float, h: Float, radius: Float, thickness: Float, color: Int
+    ) {
+        if (w <= 0f || h <= 0f || thickness <= 0f) {
+            return
+        }
+        val a = ((color ushr 24) and 0xFF) / 255f
+        if (a <= 0.001f) {
+            return
+        }
+        val r = min(radius, min(w, h) / 2f).coerceAtLeast(0f)
+        val innerR = max(0f, r - thickness)
+        val outer = roundedRectPoints(x, y, w, h, r)
+        val inner = roundedRectPoints(x + thickness, y + thickness, w - thickness * 2f, h - thickness * 2f, innerR)
+        val hadTexture = GL11.glIsEnabled(GL11.GL_TEXTURE_2D)
+        val hadCull = GL11.glIsEnabled(GL11.GL_CULL_FACE)
+        GlStateManager.disableTexture2D()
+        GlStateManager.disableCull()
+        GlStateManager.enableBlend()
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
+        setColor(((color shr 16) and 0xFF) / 255f, ((color shr 8) and 0xFF) / 255f, (color and 0xFF) / 255f, a)
+        try {
+            GL11.glBegin(GL11.GL_TRIANGLE_STRIP)
+            for (i in 0..outer.size) {
+                val idx = i % outer.size
+                GL11.glVertex2f(outer[idx].first, outer[idx].second)
+                GL11.glVertex2f(inner[idx].first, inner[idx].second)
+            }
+            GL11.glEnd()
+        } finally {
+            resetColor()
+            restoreTexture(hadTexture)
+            if (hadCull) GlStateManager.enableCull() else GlStateManager.disableCull()
+        }
+    }
+
+    private fun roundedRectPoints(x: Float, y: Float, w: Float, h: Float, radius: Float): List<Pair<Float, Float>> {
+        val r = min(radius, min(w, h) / 2f).coerceAtLeast(0f)
+        val points = ArrayList<Pair<Float, Float>>(24)
+        val steps = 5
+        fun arc(cx: Float, cy: Float, startDeg: Double, endDeg: Double) {
+            for (i in 0..steps) {
+                val angle = Math.toRadians(startDeg + (endDeg - startDeg) * i / steps)
+                points.add(
+                    (cx + cos(angle).toFloat() * r) to (cy + sin(angle).toFloat() * r)
+                )
+            }
+        }
+        arc(x + r, y + r, 180.0, 270.0)
+        arc(x + w - r, y + r, 270.0, 360.0)
+        arc(x + w - r, y + h - r, 0.0, 90.0)
+        arc(x + r, y + h - r, 90.0, 180.0)
+        return points
     }
 
     private fun quad(x1: Float, y1: Float, x2: Float, y2: Float) {
@@ -715,8 +806,8 @@ class TargetHudRenderer(private val module: TargetHUD) {
             cachedName = ""
             health = 0f
             absorption = 0f
-            armor = 0
             cachedSkin = null
+            isPlayerTarget = false
             cardPlaced = false
         }
     }

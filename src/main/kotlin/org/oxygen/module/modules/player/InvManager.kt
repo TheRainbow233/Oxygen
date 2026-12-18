@@ -16,6 +16,8 @@ import org.oxygen.utils.InvUtils
 import org.oxygen.utils.InventoryActionLock
 import net.minecraft.client.gui.GuiChat
 import net.minecraft.client.gui.inventory.GuiInventory
+import net.minecraft.enchantment.Enchantment
+import net.minecraft.enchantment.EnchantmentHelper
 import net.minecraft.init.Blocks
 import net.minecraft.init.Items
 import net.minecraft.item.Item
@@ -24,10 +26,13 @@ import net.minecraft.item.ItemArmor
 import net.minecraft.item.ItemAxe
 import net.minecraft.item.ItemBlock
 import net.minecraft.item.ItemBow
+import net.minecraft.item.ItemBucketMilk
+import net.minecraft.item.ItemFishingRod
 import net.minecraft.item.ItemFood
 import net.minecraft.item.ItemGlassBottle
 import net.minecraft.item.ItemPickaxe
 import net.minecraft.item.ItemPotion
+import net.minecraft.item.ItemRecord
 import net.minecraft.item.ItemSpade
 import net.minecraft.item.ItemStack
 import net.minecraft.item.ItemSword
@@ -35,6 +40,7 @@ import net.minecraft.item.ItemTool
 import net.minecraft.network.play.client.C0DPacketCloseWindow
 import net.minecraft.network.play.client.C16PacketClientStatus
 import net.minecraft.potion.Potion
+import java.util.Locale
 import java.util.Random
 
 @ModuleInfo(name = "InvManager", category = Category.Player)
@@ -67,6 +73,7 @@ class InvManager : Module() {
     private val cleanArchery by setting(BooleanValue("Archery", true))
     private val cleanTools by setting(BooleanValue("Tools", true))
     private val cleanFood by setting(BooleanValue("Food", true))
+    private val cleanRod by setting(BooleanValue("FishingRod", true))
 
     private val potCap by setting(NumberValue("PotCap", 1.0, 1.0, 45.0, 1.0))
     private val blockCap by setting(NumberValue("BlockCap", 128.0, 0.0, 1728.0, 8.0))
@@ -161,7 +168,7 @@ class InvManager : Module() {
                 if (other.item !is ItemSword) continue
                 ++count
                 val score = AutoSword.swordScore(other)
-                val rank = swordRank(i, other)
+                val rank = keepRank(i, other)
                 if (score > bestScore || (score == bestScore && rank < bestRank)) {
                     bestScore = score
                     bestRank = rank
@@ -195,9 +202,47 @@ class InvManager : Module() {
             return !betterThanWorn(stack) && !canEquip(stack)
         }
 
+        if (item is ItemRecord) return true
+
+        if (item is ItemFishingRod) {
+            if (!cleanRod) return false
+            var count = 0
+            var best: ItemStack? = null
+            var bestScore = -1f
+            var bestDurability = -1f
+            var bestRank = Int.MAX_VALUE
+            for (i in 9 until 45) {
+                val slot = mc.thePlayer.inventoryContainer.getSlot(i)
+                if (!slot.hasStack) continue
+                val other = slot.stack
+                if (other.item !is ItemFishingRod) continue
+                ++count
+                val score = fishingRodScore(other)
+                val durability = InvUtils.getDurabilityRatio(other)
+                val rank = keepRank(i, other)
+                if (score > bestScore ||
+                    (score == bestScore && durability > bestDurability) ||
+                    (score == bestScore && durability == bestDurability && rank < bestRank)
+                ) {
+                    bestScore = score
+                    bestDurability = durability
+                    bestRank = rank
+                    best = other
+                }
+            }
+            if (count > 1 && best != null) {
+                val score = fishingRodScore(stack)
+                val durability = InvUtils.getDurabilityRatio(stack)
+                return score < bestScore ||
+                        (score == bestScore && durability < bestDurability) ||
+                        (score == bestScore && durability == bestDurability && stack !== best)
+            }
+            return false
+        }
+
         if (item === Items.spawn_egg && cleanSpawnEgg) return true
 
-        val name = item.unlocalizedName
+        val name = item.unlocalizedName.lowercase(Locale.ROOT)
         return name.contains("tnt") ||
                 name.contains("stick") ||
                 name.contains("rod") ||
@@ -207,7 +252,7 @@ class InvManager : Module() {
                 name.contains("compass") ||
                 name.contains("feather") ||
                 name.contains("bucket") ||
-                (name.contains("chest") && !stack.displayName.lowercase().contains("collect")) ||
+                (name.contains("chest") && !stack.displayName.lowercase(Locale.ROOT).contains("collect")) ||
                 name.contains("snow") ||
                 name.contains("enchant") ||
                 name.contains("exp") ||
@@ -216,6 +261,7 @@ class InvManager : Module() {
                 name.contains("torch") ||
                 name.contains("seeds") ||
                 name.contains("leather") ||
+                item is ItemBucketMilk ||
                 item is ItemGlassBottle ||
                 name.contains("piston") ||
                 (name.contains("potion") && isBadPotion(stack)) ||
@@ -257,7 +303,15 @@ class InvManager : Module() {
         return InvUtils.getToolEffect(stack)
     }
 
-    private fun swordRank(containerSlot: Int, stack: ItemStack): Int {
+    private fun fishingRodScore(stack: ItemStack): Float {
+        var score = 0f
+        score += EnchantmentHelper.getEnchantmentLevel(Enchantment.luckOfTheSea.effectId, stack) * 2f
+        score += EnchantmentHelper.getEnchantmentLevel(Enchantment.lure.effectId, stack) * 1.5f
+        score += EnchantmentHelper.getEnchantmentLevel(Enchantment.unbreaking.effectId, stack) * 0.5f
+        return score
+    }
+
+    private fun keepRank(containerSlot: Int, stack: ItemStack): Int {
         if (stack === mc.thePlayer.heldItem) return 0
         if (containerSlot == 36) return 1
         if (containerSlot >= 36) return 2

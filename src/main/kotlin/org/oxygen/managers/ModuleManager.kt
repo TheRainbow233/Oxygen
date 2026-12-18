@@ -69,6 +69,7 @@ class ModuleManager {
         addModule(AutoArmor())
         addModule(AutoTool())
         addModule(ChestStealer())
+        addModule(ChestAura())
         addModule(Eagle())
         addModule(FastUse())
         addModule(InvManager())

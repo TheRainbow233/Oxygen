@@ -6,6 +6,7 @@ import org.oxygen.gui.hud.HudManager
 import org.oxygen.gui.hud.LogoHudElement
 import org.oxygen.gui.hud.ModListHudElement
 import org.oxygen.gui.hud.PotionHudElement
+import org.oxygen.gui.hud.ScaffoldBlocksHudElement
 import org.oxygen.module.Category
 import org.oxygen.module.Module
 import org.oxygen.annotations.ModuleInfo
@@ -61,6 +62,7 @@ class HUD: Module() {
         HudManager.register(LogoHudElement(this))
         HudManager.register(ModListHudElement(this))
         HudManager.register(PotionHudElement(this))
+        HudManager.register(ScaffoldBlocksHudElement(this))
     }
 
     private fun syncBlurEngine() {

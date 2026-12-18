@@ -55,9 +55,6 @@ class Fly: Module() {
     private val hypixelViewBob by setting(
         BooleanValue("ViewBob", false, visible = { isOldHypixel2() })
     )
-    private val hypixelLagback by setting(
-        BooleanValue("Lagback", true, visible = { isOldHypixel2() })
-    )
 
     var hypixelCounter: Int = 0
     var hypixelCounter2: Int = 0
@@ -327,17 +324,6 @@ class Fly: Module() {
                 event.x = 0.0
                 event.z = 0.0
             }
-        }
-    }
-
-    @EventTarget
-    fun onPacket(event: PacketEvent) {
-        if (event.packetType != PacketEvent.PacketType.Recieve) return
-        val packet = event.packet as? S08PacketPlayerPosLook ?: return
-        val player = this.player ?: return
-        if (isOldHypixel2() && hypixelLagback) {
-            Message.tellPlayer("Fly", "LagBack Checked")
-            toggle = false
         }
     }
 }

@@ -1,7 +1,5 @@
 package org.oxygen.module.modules.movement
 
-import org.oxygen.utils.MinecraftWrapper
-
 import org.oxygen.Oxygen
 import org.oxygen.annotations.EventTarget
 import org.oxygen.annotations.ModuleInfo
@@ -15,7 +13,6 @@ import org.oxygen.module.modules.player.Teams
 import org.oxygen.module.setting.BooleanValue
 import org.oxygen.module.setting.ModeValue
 import org.oxygen.module.setting.NumberValue
-import org.oxygen.module.setting.Setting
 import org.oxygen.utils.PlayerUtils
 import org.oxygen.utils.other.MathUtils
 import org.oxygen.utils.rotation.RotationUtils
@@ -38,25 +35,24 @@ import kotlin.math.sin
 @ModuleInfo(name = "TargetStrafe", category = Category.Movement)
 class TargetStrafe : Module() {
 
-    private val Radius = setting(NumberValue("Radius", 2.0, 0.1, 5.0, 0.1))
-    private val ESP = setting(BooleanValue("ESP", true))
+    private val radius by setting(NumberValue("Radius", 2.0, 0.1, 5.0, 0.1))
+    private val esp by setting(BooleanValue("ESP", true))
 
-    private val targetMode = setting(ModeValue("TargetMode", "Nearby", arrayOf("Nearby", "Priority", "Aura Only")))
-    private val range = setting(NumberValue("Range", 5.0, 1.0, 10.0, 0.1))
-    private val teams = setting(BooleanValue("Teams", false))
+    private val targetMode by setting(ModeValue("TargetMode", "Nearby", arrayOf("Nearby", "Priority", "Aura Only")))
+    private val range by setting(NumberValue("Range", 5.0, 1.0, 10.0, 0.1))
 
-    private val pathMode = setting(ModeValue("PathMode", "Normal", arrayOf("Normal", "Adaptive")))
-    private val behind = setting(BooleanValue("Behind", false))
-    private val offset = setting(
-        NumberValue("Offset", 0.0, -180.0, 180.0, 5.0, visible = Setting.Visibility { behind.value })
+    private val pathMode by setting(ModeValue("PathMode", "Normal", arrayOf("Normal", "Adaptive")))
+    private val behind by setting(BooleanValue("Behind", false))
+    private val offset by setting(
+        NumberValue("Offset", 0.0, -180.0, 180.0, 5.0, visible = { behind })
     )
-    private val steps = setting(NumberValue("Steps", 60.0, 15.0, 180.0, 1.0))
-    private val jitterDist = setting(NumberValue("JitterDist", 0.0, 0.0, 2.0, 0.1))
-    private val jitterFreq = setting(NumberValue("JitterFreq", 0.5, 0.0, 2.0, 0.1))
+    private val steps by setting(NumberValue("Steps", 60.0, 15.0, 180.0, 1.0))
+    private val jitterDist by setting(NumberValue("JitterDist", 0.0, 0.0, 2.0, 0.1))
+    private val jitterFreq by setting(NumberValue("JitterFreq", 0.5, 0.0, 2.0, 0.1))
 
-    private val antiStuck = setting(BooleanValue("AntiStuck", true))
-    private val antiVoid = setting(
-        BooleanValue("AntiVoid", false, visible = Setting.Visibility { antiStuck.value })
+    private val antiStuck by setting(BooleanValue("AntiStuck", true))
+    private val antiVoid by setting(
+        BooleanValue("AntiVoid", false, visible = { antiStuck })
     )
 
     @JvmField
@@ -65,9 +61,9 @@ class TargetStrafe : Module() {
     private var reverse = false
     private val flipTimer = DelayTimer()
 
-    val stepsValue: Double get() = steps.value
+    val stepsValue: Double get() = steps
 
-    fun isSmart(): Boolean = pathMode.value == "Adaptive"
+    fun isSmart(): Boolean = pathMode == "Adaptive"
 
     override fun onEnable() {
         reverse = false
@@ -84,10 +80,10 @@ class TargetStrafe : Module() {
     @EventTarget
     private fun onMotion(em: MotionEvent) {
         if (em.motionType != MotionEvent.MotionType.PRE) return
-        displayName = pathMode.value
+        displayName = pathMode
         updateTarget()
-        if (antiStuck.value && flipTimer.hasPassed(450.0)) {
-            val inVoid = antiVoid.value && PlayerUtils.isMoving() && isVoidBelow()
+        if (antiStuck && flipTimer.hasPassed(450.0)) {
+            val inVoid = antiVoid && PlayerUtils.isMoving() && isVoidBelow()
             if (mc.thePlayer.isCollidedHorizontally || inVoid) {
                 reverse = !reverse
                 flipTimer.reset()
@@ -97,10 +93,10 @@ class TargetStrafe : Module() {
 
     @EventTarget
     private fun onRender(event: Render3DEvent) {
-        if (!ESP.value || !inGame) return
+        if (!esp || !inGame) return
         val t = target ?: return
         if (!t.isEntityAlive || t.worldObj !== mc.theWorld) return
-        drawCircle(t, event.partialTicks, Radius.value)
+        drawCircle(t, event.partialTicks, radius)
     }
 
     fun canStrafe(): Boolean = toggle && target != null
@@ -108,7 +104,7 @@ class TargetStrafe : Module() {
     private fun updateTarget() {
         val player = this.player ?: run { target = null; return }
         val world = this.world ?: run { target = null; return }
-        val mode = targetMode.value
+        val mode = targetMode
         if (mode.equals("Aura Only", ignoreCase = true)) {
             val aura = Oxygen.moduleManager.getModule(KillAura::class.java) as? KillAura
             target = if (aura != null && aura.toggle) KillAura.target else null
@@ -120,14 +116,14 @@ class TargetStrafe : Module() {
         val auraTarget = if ((Oxygen.moduleManager.getModule(KillAura::class.java) as? KillAura)?.toggle == true)
             KillAura.target else null
         val priority = mode.equals("Priority", ignoreCase = true)
-        val maxRange = range.value.toFloat()
+        val maxRange = range.toFloat()
 
         var best: EntityLivingBase? = null
         var bestScore = Double.MAX_VALUE
         for (ent in world.playerEntities) {
             if (ent === player || !ent.isEntityAlive) continue
             if (antiBot != null && antiBot.isBot(ent)) continue
-            if (teams.value && teamsMod != null && teamsMod.isOnSameTeam(ent)) continue
+            if (teamsMod != null && teamsMod.isOnSameTeam(ent)) continue
             val dist = player.getDistanceToEntity(ent)
             if (dist > maxRange) continue
             val score = if (priority && ent === auraTarget) -1.0 else dist.toDouble()
@@ -146,10 +142,10 @@ class TargetStrafe : Module() {
         if (!toggle || !t.isEntityAlive || t.worldObj !== world) return speedYaw
         if (isModuleOn("Scaffold")) return speedYaw
 
-        var rad = Radius.value
-        if (jitterDist.value > 0.0) {
-            val add = jitterDist.value
-            val freq = jitterFreq.value
+        var rad = radius
+        if (jitterDist > 0.0) {
+            val add = jitterDist
+            val freq = jitterFreq
             val percent = (1.0 + freq) * player.ticksExisted / 5.0
             rad += sin(percent) * add
         }
@@ -169,7 +165,7 @@ class TargetStrafe : Module() {
 
         for (i in 0 until 36) {
             val i1 = i * if (reverse) -1 else 1
-            if (i > if (behind.value) 10 else 2) break
+            if (i > if (behind) 10 else 2) break
 
             val angle = (i1 * factor + diff) * (Math.PI * 2.0 / 360.0)
             val cosA = cos(angle)
@@ -220,7 +216,7 @@ class TargetStrafe : Module() {
         }
         if (posList.isEmpty()) return speedYaw
 
-        if (behind.value) {
+        if (behind) {
             var bestPos: Vec3? = null
             for (vec in posList) {
                 val currentYaw = getEntityYawToPos(t, vec.xCoord, vec.zCoord)
@@ -303,7 +299,7 @@ class TargetStrafe : Module() {
         }
         val lastDelta = MathHelper.clamp_float((entity.rotationYaw - entity.prevRotationYaw) * 6F, -90F, 90F)
         return MathHelper.wrapAngleTo180_float(
-            -((entity.rotationYaw + lastDelta + offset.value.toFloat()) - yawToEntity.toFloat())
+            -((entity.rotationYaw + lastDelta + offset.toFloat()) - yawToEntity.toFloat())
         )
     }
 

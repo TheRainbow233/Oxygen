@@ -162,6 +162,7 @@ clickgui.module.AntiVoid.desc=Recovers automatically when falling into the void
 clickgui.module.NoRotate.desc=Ignores server S08 forced rotation
 clickgui.module.AutoTool.desc=Automatically switches tools when mining
 clickgui.module.ChestStealer.desc=Automatically takes items from containers
+clickgui.module.ChestAura.desc=Automatically opens nearby chests and ender chests
 clickgui.module.Eagle.desc=Auto-sneaks while bridging
 clickgui.module.FastUse.desc=Speeds up item usage
 clickgui.module.InvManager.desc=Inventory sorting and item cleanup

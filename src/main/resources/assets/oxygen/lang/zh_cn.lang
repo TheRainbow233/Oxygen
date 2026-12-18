@@ -162,6 +162,7 @@ clickgui.module.AntiVoid.desc=坠落时自动挽回
 clickgui.module.NoRotate.desc=忽略服务端 S08 强制旋转视角
 clickgui.module.AutoTool.desc=自动切换工具挖掘
 clickgui.module.ChestStealer.desc=自动拿取容器物品
+clickgui.module.ChestAura.desc=自动打开附近的箱子与末影箱
 clickgui.module.Eagle.desc=搭路时自动潜行
 clickgui.module.FastUse.desc=加快物品使用速度
 clickgui.module.InvManager.desc=背包整理与物品清理

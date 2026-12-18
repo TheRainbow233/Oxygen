@@ -1,7 +1,5 @@
 package org.oxygen.module.modules.player
 
-import org.oxygen.utils.MinecraftWrapper
-
 import org.oxygen.annotations.EventTarget
 import org.oxygen.annotations.ModuleInfo
 import org.oxygen.event.events.UpdateEvent
@@ -14,7 +12,6 @@ import org.oxygen.utils.InventoryActionLock
 import org.oxygen.utils.other.ServerUtils
 import org.oxygen.utils.timer.DelayTimer
 import net.minecraft.client.gui.inventory.GuiInventory
-import net.minecraft.inventory.ContainerChest
 import net.minecraft.item.ItemArmor
 import net.minecraft.item.ItemStack
 import java.util.*
@@ -30,22 +27,23 @@ class AutoArmor : Module() {
     val isWearing: Boolean
         get() = !timer.isDelayComplete(200.0)
 
+    override fun onDisable() {
+        InventoryActionLock.clearOwner(this)
+    }
+
     @EventTarget
-    fun onTick(event: UpdateEvent?) {
-        if (player == null || ServerUtils.isHypixelLobby()) return
+    fun onTick(event: UpdateEvent) {
+        val player = this.player ?: return
+        if (!inGame || ServerUtils.isServerLobby()) return
         if (checkInv) {
             if (mc.currentScreen !is GuiInventory) return
         }
 
-        if (mc.thePlayer.openContainer != null) {
-            if (mc.thePlayer.openContainer is ContainerChest) {
-                return
-            }
-        }
+        if (player.openContainer !== player.inventoryContainer) return
 
         if (!timer.hasPassed(lastDelay.toDouble())) return
 
-        if (mc.thePlayer.capabilities.isCreativeMode) {
+        if (player.capabilities.isCreativeMode) {
             timer.reset()
             return
         }
@@ -54,43 +52,36 @@ class AutoArmor : Module() {
 
         lastDelay = (delay + getRandomDoubleInRange(-50.0, 150.0)).toLong()
 
-        var slot: Int
-
         for (armorType in ArmorType.values()) {
-            if ((this.findArmor(
-                    armorType,
-                    InvUtils.getArmorScore(mc.thePlayer.inventory.armorItemInSlot(armorType.ordinal))
-                ).also { slot = it }) != -1
-            ) {
+            val worn = player.inventory.armorItemInSlot(armorType.ordinal)
+            val slot = findArmor(armorType, InvUtils.getArmorScore(worn))
+            if (slot != -1) {
                 isDone = false
-                if (mc.thePlayer.inventory.armorItemInSlot(armorType.ordinal) != null) {
+                if (worn != null) {
                     dropArmor(armorType.ordinal)
-                    timer.reset()
-                    InventoryActionLock.markAction(this)
-                    return
+                } else {
+                    warmArmor(slot)
                 }
-                warmArmor(slot)
                 timer.reset()
                 InventoryActionLock.markAction(this)
                 return
-            } else {
-                isDone = true
             }
         }
+        isDone = true
     }
 
     private fun findArmor(armorType: ArmorType, minimum: Float): Int {
-        var best = 0f
+        var best = minimum
         var result = -1
+        val mainInventory = mc.thePlayer.inventory.mainInventory
 
-        for (i in mc.thePlayer.inventory.mainInventory.indices) {
-            val itemStack = mc.thePlayer.inventory.mainInventory[i]
-            if (InvUtils.getArmorScore(itemStack) < 0 || InvUtils.getArmorScore(itemStack) <= minimum || InvUtils.getArmorScore(
-                    itemStack
-                ) < best || !isValid(armorType, itemStack)
-            ) continue
+        for (i in mainInventory.indices) {
+            val itemStack = mainInventory[i] ?: continue
+            if (!isValid(armorType, itemStack)) continue
+            val score = InvUtils.getArmorScore(itemStack)
+            if (score <= best) continue
 
-            best = InvUtils.getArmorScore(itemStack)
+            best = score
             result = i
         }
 
@@ -102,19 +93,8 @@ class AutoArmor : Module() {
     }
 
     private fun isValid(type: ArmorType, itemStack: ItemStack): Boolean {
-        if (itemStack.item !is ItemArmor) return false
-
-        val armor = itemStack.item as ItemArmor
-
-        if (type == ArmorType.HELMET && armor.armorType == 0) return true
-
-        if (type == ArmorType.CHEST_PLATE && armor.armorType == 1) return true
-
-        if (type == ArmorType.LEGGINGS && armor.armorType == 2) return true
-
-        if (type == ArmorType.BOOTS && armor.armorType == 3) return true
-
-        return false
+        val armor = itemStack.item as? ItemArmor ?: return false
+        return armor.armorType == type.itemArmorType
     }
 
     private fun warmArmor(slot_In: Int) {
@@ -149,6 +129,6 @@ class AutoArmor : Module() {
     }
 }
 
-internal enum class ArmorType {
-    BOOTS, LEGGINGS, CHEST_PLATE, HELMET
+internal enum class ArmorType(val itemArmorType: Int) {
+    BOOTS(3), LEGGINGS(2), CHEST_PLATE(1), HELMET(0)
 }

@@ -74,7 +74,7 @@ object Oxygen {
 
     private fun registerEvent() {
         EventManager.register(RotationManager)
-        EventManager.register(ServerUtils())
+        EventManager.register(ServerUtils)
     }
 
     private fun getHitokoto(): String {

@@ -12,7 +12,7 @@ import net.minecraft.util.BlockPos
 class AutoTool : Module() {
     @EventTarget
     fun onEvent(event: UpdateEvent) {
-        if (ServerUtils.isHypixelLobby()) return
+        if (ServerUtils.isServerLobby()) return
         if (mc.gameSettings.keyBindAttack.isKeyDown && mc.objectMouseOver != null) {
             val pos = mc.objectMouseOver.blockPos ?: return
             updateTool(pos)

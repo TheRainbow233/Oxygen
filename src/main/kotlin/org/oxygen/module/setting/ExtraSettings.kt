@@ -93,6 +93,9 @@ class ItemSetting @JvmOverloads constructor(
             fireChanged(next)
         }
 
+    private var cachedBlockSource: List<ItemStack>? = null
+    private var cachedBlocks: Set<Block> = emptySet()
+
     override fun readValue(): List<ItemStack> = value
 
     override fun writeValue(value: List<ItemStack>) {
@@ -107,11 +110,25 @@ class ItemSetting @JvmOverloads constructor(
     }
 
     fun containsBlock(block: Block): Boolean {
-        val expected = itemForBlock(block)
-        return value.any {
-            val item = it.item ?: return@any false
-            item === expected || (item as? ItemBlock)?.block === block
+        val stacks = value
+        if (cachedBlockSource !== stacks) {
+            val blocks = HashSet<Block>()
+            for (stack in stacks) {
+                val item = stack.item ?: continue
+                if (item is ItemBlock) {
+                    blocks.add(item.block)
+                } else {
+                    for (candidate in Block.blockRegistry) {
+                        if (itemForBlock(candidate) === item) {
+                            blocks.add(candidate)
+                        }
+                    }
+                }
+            }
+            cachedBlockSource = stacks
+            cachedBlocks = blocks
         }
+        return cachedBlocks.contains(block)
     }
 
     fun add(stack: ItemStack) {
@@ -195,6 +212,7 @@ class ItemSetting @JvmOverloads constructor(
         }
 
         fun itemForBlock(block: Block): Item? {
+            if (block === Blocks.air) return null
             Item.getItemFromBlock(block)?.let { return it }
             return try {
                 val id = Block.blockRegistry.getNameForObject(block)?.toString() ?: return null
