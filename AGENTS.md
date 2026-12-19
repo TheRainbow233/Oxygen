@@ -7,6 +7,7 @@
 3. 涉及 Minecraft 类、方法、字段、渲染流程、网络包或 Mixin 目标时，必须以 1.8.9 MCP `stable_22` 映射下的真实源码/反编译结果为准（IDE 反编译依赖 jar，或使用本机已有的 1.8.9 反编译源码）。不得根据记忆或高版本 API 猜测方法签名、调用时机或线程约束。
 4. 修改构建、Mixin、资源加载、打包结构前，先读 `build.gradle` 与 `README.md` 中对应段落；里面的 `seedAssets`、refmap 生成、`reobfShadowJar`、`META-INF/jar` 嵌套依赖处理都是已验证的修复，不要顺手删除或“简化”。
 5. 修改架构、配置格式、事件顺序、渲染约定或公共 API 时，同步更新受影响的代码与 `README.md` / `README_EN.md`（默认中文，英文版保持同步）。
+6. Git 操作边界：除非用户明确要求，**不要主动执行 `git add` / `git commit` / `git push` 或创建提交记录**；完成改动后保留工作区并汇报即可。
 
 ## 构建与验证
 
@@ -50,7 +51,12 @@ gradlew-jdk8.cmd runClient                      # 本地启动客户端
 - `ListValue` 支持 `ListSelectionMode.SINGLE`（单选）与 `MULTIPLE`（多选），配置中保存为字符串数组；ClickGui 使用 `FlatListCard` 列表框组件（`FlatSettingsPanel` 已接入，overlay 支持滚轮）。`Demo` 模块中有单选/多选示例。
 - 设置按 `name` 持久化到 `Module.json`（`Category.Client` 模块持久化到 `clientsetting.json`）。重命名/删除设置会让旧配置静默失效（未知键被忽略，新键回落默认值）；能保留旧名字就保留，确需改名要在说明里注明。
 - `NumberValue` 越界/NaN 会回落到默认值；`ModeValue` 不在选项列表会回落默认值，注意大小写不敏感匹配与规范写法。
-- 可选设置用 `Setting.Visibility { 条件 }` 控制显示，条件里只能读已初始化的属性。
+- 可选设置用 `Setting.Visibility { 条件 }` 控制显示，条件里只能读已初始化的属性；`Setting.addVisibility` 可追加组合条件（全部满足才显示）。
+- `SubModes` 不强制使用：模式较少（2~3 个且逻辑简单）的模块继续用普通 `ModeValue` + 同一 `Module` 内按模式分支即可；只有当模式数量多、各模式带独立设置/事件逻辑，继续堆在单个 `Module` 文件中会造成明显臃肿时，才用 `setSubModes` + `SubMode` 拆分（`Fly` 为参考示例）。
+- 使用拆分时：`Module.setSubModes(defaultModeName, subModeList, modeName = "Mode")`，子模式内用 `by setting(...)` 声明私有设置，模块会自动并入 `module.settings` 并附加“当前选中该子模式”的可见性；模式切换项的名称默认为 `Mode`，可通过第三参数自定义。
+- 子模式设置名在整个模块内必须唯一（大小写不敏感），且不能与 `modeName` 同名；拆分已有模块时必须保留原设置名、默认值与顺序以兼容 `Module.json`。
+- 子模式的生命周期由 `Module.activeSubMode` / `syncSubMode()` 自动管理（`UpdateEvent` 与 `toggle` setter 内触发 `onEnable/onDisable` 和 `EventManager.register/unregister`），不要在模块里手动注册子模式；`EventManager.register` 会沿类继承链扫描 `@EventTarget`，`Event.call` 会跳过派发过程中被注销的处理器。
+- 会抢占旋转、发送挖掘/背包点击/物品交互的模块要主动避让：`KillAura` 开启且 `KillAura.target != null` 时，以及 `Scaffold` 开启且 `Scaffold.isBridging()` 时，暂停自身动作并清理状态（`ChestAura`、`BlockBreaker` 的 `shouldYield()` 为参考）。让位时要中断进行中的动作、恢复静默槽位、清理残留目标；旋转 `holdTicks` 不宜过长，避免让位后朝向残留。
 - 涉及背包点击的模块统一通过 `InventoryActionLock` 协调：同一 tick 只允许一个模块操作背包窗口；窗口操作后调用 `markAction(this)`，模块禁用时 `clearOwner(this)`。
 - 跨模块共享判定（如物品需求、盔甲/剑评分）抽到 `utils` 或公共方法，避免多个模块各写一套阈值导致行为不一致。
 
@@ -80,6 +86,8 @@ gradlew-jdk8.cmd runClient                      # 本地启动客户端
 - 开源协议为 GNU GPL v3.0（见根目录 `LICENSE`）；新增文件不需要额外加版权头，除非用户明确要求。
 
 ## 提交前检查
+
+以下检查仅在用户明确要求提交 git 时执行；平时改完代码只运行编译验证并保留工作区改动。
 
 - 至少运行 `gradlew-jdk8.cmd compileKotlin compileJava`，确认 BUILD SUCCESSFUL 且没有新增错误。
 - Mixin、资源、构建脚本、启动流程改动额外运行 `gradlew-jdk8.cmd build`（或 `runClient` 实测）。

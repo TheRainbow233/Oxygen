@@ -11,24 +11,28 @@ object EventManager {
 
     @JvmStatic
     fun register(obj: Any) {
-        for (method in obj.javaClass.declaredMethods) {
-            val annotation = method.getAnnotation(EventTarget::class.java) ?: continue
-            if (method.parameterTypes.size != 1) continue
+        var type: Class<*>? = obj.javaClass
+        while (type != null && type != Any::class.java) {
+            for (method in type.declaredMethods) {
+                val annotation = method.getAnnotation(EventTarget::class.java) ?: continue
+                if (method.parameterTypes.size != 1) continue
 
-            val eventType = method.parameterTypes[0]
-            if (!Event::class.java.isAssignableFrom(eventType)) continue
+                val eventType = method.parameterTypes[0]
+                if (!Event::class.java.isAssignableFrom(eventType)) continue
 
-            @Suppress("UNCHECKED_CAST")
-            val eventClass = eventType as Class<out Event>
+                @Suppress("UNCHECKED_CAST")
+                val eventClass = eventType as Class<out Event>
 
-            method.isAccessible = true
-            val data = Data(obj, method, annotation.priority)
+                method.isAccessible = true
+                val data = Data(obj, method, annotation.priority)
 
-            val list = REGISTRY.computeIfAbsent(eventClass) { CopyOnWriteArrayList() }
-            if (list.none { it == data }) {
-                list.add(data)
-                list.sortBy { it.priority.value }
+                val list = REGISTRY.computeIfAbsent(eventClass) { CopyOnWriteArrayList() }
+                if (list.none { it == data }) {
+                    list.add(data)
+                    list.sortBy { it.priority.value }
+                }
             }
+            type = type.superclass
         }
     }
 

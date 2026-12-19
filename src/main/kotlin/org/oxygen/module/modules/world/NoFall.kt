@@ -11,11 +11,12 @@ import org.oxygen.utils.PlayerUtils
 @ModuleInfo(name = "NoFall", category = Category.World)
 class NoFall: Module() {
 
-    val modeValue by setting(ModeValue("Mode", "Normal", arrayOf("Normal")))
+    val modeValue by setting(ModeValue("Mode", "GroundSpoof", arrayOf("GroundSpoof")))
 
     @EventTarget
     fun onEvent(event: MotionEvent) {
-        if (modeValue.equals("Normal", true)) {
+        displayName = modeValue
+        if (modeValue.equals("GroundSpoof", true)) {
             if (mc.thePlayer.fallDistance > 2 || PlayerUtils.getDistanceToFall() > 2) {
                 event.isGround = true
             }

@@ -7,7 +7,6 @@ import org.oxygen.managers.ConfigManager
 import org.oxygen.managers.FileManager
 import org.oxygen.managers.FontManager
 import org.oxygen.managers.ModuleManager
-import org.oxygen.module.setting.SettingManager
 import org.oxygen.utils.RandomUtils
 import org.oxygen.utils.WebUtils
 import org.oxygen.utils.other.ServerUtils
@@ -31,7 +30,6 @@ object Oxygen {
     val logger: Logger = LogManager.getLogger("Oxygen")
 
     lateinit var fontmanager: FontManager
-    lateinit var settingManager: SettingManager
     lateinit var moduleManager: ModuleManager
     lateinit var commandManager: CommandManager
     lateinit var filemanager: FileManager
@@ -42,7 +40,6 @@ object Oxygen {
         logger.info("[Oxygen] Loading...")
         this.fontmanager = FontManager()
         this.moduleManager = ModuleManager()
-        this.settingManager = SettingManager()
         this.commandManager = CommandManager()
         isLoad = true
         this.filemanager = FileManager()

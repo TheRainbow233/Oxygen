@@ -7,7 +7,7 @@ import net.minecraft.scoreboard.ScorePlayerTeam
 import org.oxygen.annotations.EventTarget
 import org.oxygen.event.events.PacketEvent
 import org.oxygen.event.events.TickEvent
-import org.oxygen.module.modules.world.Check.Companion.HypixelLobby
+import org.oxygen.module.modules.world.Check.Companion.serverLobby
 import org.oxygen.utils.MinecraftWrapper
 import org.oxygen.utils.timer.TimeHelper
 import java.nio.charset.StandardCharsets
@@ -146,7 +146,7 @@ object ServerUtils {
     }
 
     fun isServerLobby(): Boolean {
-        if (!HypixelLobby.value || !MinecraftWrapper.isInWorld) return false
+        if (!serverLobby.value || !MinecraftWrapper.isInWorld) return false
         val world = MinecraftWrapper.world ?: return false
         val strings = arrayOf("CLICK TO PLAY", "点击开始游戏")
         for (entity in world.loadedEntityList) {

@@ -18,20 +18,55 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 open class Module : SettingHost, MinecraftContext {
 
-    protected fun setSubModes(mainModeName: String, subModeList: Array<SubMode>) {
-        if (subModeList.isNotEmpty()) {
-            val modeValue = ModeValue("Mode", mainModeName)
-            subModeList.forEach { s ->
-                try {
-                    modeValue.addValue(s.name)
-                } catch (e: Exception) {
-                    throw e
+    protected fun setSubModes(
+        defaultModeName: String,
+        subModeList: Array<SubMode>,
+        modeName: String = "Mode"
+    ) {
+        require(subModeList.isNotEmpty()) { "SubModes: ${name} 未提供子模式" }
+        require(modeName.isNotBlank()) { "SubModes: ${name} 的模式设置名称不能为空" }
+        val modeKey = modeName.lowercase()
+        require(settings.none { it.name.equals(modeName, ignoreCase = true) }) {
+            "SubModes: ${name} 已存在名为 $modeName 的设置"
+        }
+
+        val duplicateModes = subModeList
+            .groupBy { it.name.lowercase() }
+            .filterValues { it.size > 1 }
+            .keys
+        require(duplicateModes.isEmpty()) { "SubModes: ${name} 子模式名称重复: $duplicateModes" }
+
+        val usedSettingNames = HashSet<String>()
+        settings.forEach { usedSettingNames.add(it.name.lowercase()) }
+        usedSettingNames.add(modeKey)
+        for (sub in subModeList) {
+            require(sub.module == null) { "SubModes: ${name} 的 ${sub.name} 已绑定到其它模块" }
+            for (subSetting in sub.settings) {
+                val key = subSetting.name.lowercase()
+                require(key != modeKey) { "SubModes: ${name}.${sub.name} 不能声明名为 $modeName 的设置" }
+                require(usedSettingNames.add(key)) {
+                    "SubModes: ${name} 的设置名称重复: ${subSetting.name}（${sub.name}）"
                 }
             }
-            this.subMode = true
-            this.subModes = subModeList
-            this.subModeValue = modeValue
-            this.addSetting(modeValue)
+        }
+
+        val names = subModeList.map { it.name }
+        val defaultMode = names.firstOrNull { it.equals(defaultModeName, ignoreCase = true) } ?: names.first()
+        val modeValue = ModeValue(modeName, defaultMode, names.toTypedArray())
+
+        this.subMode = true
+        this.subModes = subModeList
+        this.subModeValue = modeValue
+        addSetting(modeValue)
+
+        for (sub in subModeList) {
+            sub.module = this
+            for (subSetting in sub.settings) {
+                subSetting.addVisibility(Setting.Visibility {
+                    modeValue.value.equals(sub.name, ignoreCase = true)
+                })
+                addSetting(subSetting)
+            }
         }
     }
 
@@ -46,7 +81,11 @@ open class Module : SettingHost, MinecraftContext {
     private var subMode = false
     private var subModeValue: ModeValue? = null
     var subModes: Array<SubMode>? = null
-    private var lastSubMode: SubMode? = null
+        private set
+
+    @Volatile
+    var activeSubMode: SubMode? = null
+        private set
 
     val settings = CopyOnWriteArrayList<Setting<*>>()
 
@@ -114,51 +153,42 @@ open class Module : SettingHost, MinecraftContext {
 
     @EventTarget
     fun updateSubMode(event: UpdateEvent) {
-        if (this.subModeValue != null && this.lastSubMode != null) {
-            if (!this.lastSubMode!!.name.equals(this.subModeValue!!.value, ignoreCase = true)) {
-
-                EventManager.unregister(lastSubMode!!)
-                this.lastSubMode!!.onDisable()
-
-                val subMode = getSubMode(this.subModeValue!!.value) ?: return
-                subMode.onEnable()
-                EventManager.register(subMode)
-
-                lastSubMode = subMode
-            }
-        }
+        if (!subMode) return
+        syncSubMode()
     }
 
-    private fun toggleSubMode(toggle: Boolean) {
-        if (this.subModeValue == null) return
-        val subMode = getSubMode(this.subModeValue!!.value) ?: return
-        if (toggle) {
-            subMode.onEnable()
-            EventManager.register(subMode)
-            this.lastSubMode = subMode
+    private fun syncSubMode() {
+        val modeValue = subModeValue ?: return
+        val current = activeSubMode
+        if (current != null && current.name.equals(modeValue.value, ignoreCase = true)) {
+            return
+        }
+
+        if (current != null) {
+            EventManager.unregister(current)
+            current.onDisable()
+            activeSubMode = null
+        }
+
+        val next = getSubMode(modeValue.value) ?: return
+        next.onEnable()
+        EventManager.register(next)
+        activeSubMode = next
+    }
+
+    private fun toggleSubMode(enabled: Boolean) {
+        if (!subMode) return
+        if (enabled) {
+            syncSubMode()
         } else {
-            EventManager.unregister(subMode)
-            subMode.onDisable()
+            val current = activeSubMode ?: return
+            EventManager.unregister(current)
+            current.onDisable()
+            activeSubMode = null
         }
     }
 
     private fun getSubMode(name: String): SubMode? {
-        var subMode: SubMode? = null
-        for (sub in subModes!!) {
-            if (sub.name.equals(name, ignoreCase = true)) {
-                subMode = sub
-                break
-            }
-        }
-        return subMode
+        return subModes?.firstOrNull { it.name.equals(name, ignoreCase = true) }
     }
-}
-
-open class SubMode(val name: String) {
-
-    @JvmField
-    protected val mc = Minecraft.getMinecraft()
-
-    open fun onEnable() {}
-    open fun onDisable() {}
 }

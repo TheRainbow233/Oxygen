@@ -1,6 +1,7 @@
 package org.oxygen.module.setting
 
 import org.apache.logging.log4j.LogManager
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -14,6 +15,12 @@ abstract class Setting<V>(
     @FunctionalInterface
     fun interface Visibility {
         fun check(): Boolean
+    }
+
+    private val extraVisible = CopyOnWriteArrayList<Visibility>()
+
+    fun addVisibility(visibility: Visibility) {
+        extraVisible.add(visibility)
     }
 
     protected abstract fun readValue(): V
@@ -41,7 +48,11 @@ abstract class Setting<V>(
     }
 
     fun isVisible(): Boolean {
-        return visible == null || visible.check()
+        if (visible != null && !visible.check()) return false
+        for (extra in extraVisible) {
+            if (!extra.check()) return false
+        }
+        return true
     }
 
     fun reset() {

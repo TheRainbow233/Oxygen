@@ -12,11 +12,11 @@ class Check: Module() {
 
     companion object {
         @JvmStatic
-        val HypixelLobby = BooleanValue("HypixelLobby", false)
+        val serverLobby = BooleanValue("ServerLobby", false)
     }
 
     init {
-        setting(HypixelLobby)
+        setting(serverLobby)
     }
 
     @EventTarget

@@ -2,12 +2,15 @@ package org.oxygen.module.modules.player
 
 import org.oxygen.utils.MinecraftWrapper
 
+import org.oxygen.Oxygen
 import org.oxygen.annotations.EventTarget
 import org.oxygen.annotations.ModuleInfo
 import org.oxygen.event.events.MotionEvent
 import org.oxygen.event.events.Render3DEvent
 import org.oxygen.module.Category
 import org.oxygen.module.Module
+import org.oxygen.module.modules.combat.KillAura
+import org.oxygen.module.modules.world.Scaffold
 import org.oxygen.module.setting.BooleanValue
 import org.oxygen.module.setting.ItemSetting
 import org.oxygen.module.setting.ItemType
@@ -106,10 +109,15 @@ class BlockBreaker : Module() {
 
     @EventTarget
     fun onMotion(event: MotionEvent) {
+        displayName = mode
         if (event.motionType == MotionEvent.MotionType.PRE) {
             val player = mc.thePlayer
             val world = mc.theWorld
             if (player == null || world == null || mc.currentScreen != null || !player.isEntityAlive) {
+                clearState(true)
+                return
+            }
+            if (shouldYield()) {
                 clearState(true)
                 return
             }
@@ -127,6 +135,10 @@ class BlockBreaker : Module() {
             }
         } else {
             if (!inGame || mc.currentScreen != null) {
+                clearState(true)
+                return
+            }
+            if (shouldYield()) {
                 clearState(true)
                 return
             }
@@ -606,6 +618,14 @@ class BlockBreaker : Module() {
         return true
     }
 
+    /** Yield to KillAura while it has a target, and to Scaffold while it is actively bridging. */
+    private fun shouldYield(): Boolean {
+        val killAura = Oxygen.moduleManager.getModule("KillAura")
+        if (killAura?.toggle == true && KillAura.target != null) return true
+        val scaffold = Oxygen.moduleManager.getModule("Scaffold") as? Scaffold ?: return false
+        return scaffold.toggle && scaffold.isBridging()
+    }
+
     private fun requestRotation(t: BreakTarget) {
         val rotation = rotationTo(t.aimPoint)
         try {
@@ -613,7 +633,7 @@ class BlockBreaker : Module() {
                 rotation,
                 rotationSpeed,
                 RotationPriority.High,
-                15
+                2
             )
         } catch (_: Throwable) {
         }

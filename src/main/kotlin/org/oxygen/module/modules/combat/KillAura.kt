@@ -54,13 +54,11 @@ class KillAura: Module() {
     private val minTurnSpeed by setting(NumberValue("MinTurnSpeed", 80.0, 1.0, 180.0, 1.0))
     private val maxTurnSpeed by setting(NumberValue("MaxTurnSpeed", 180.0, 1.0, 180.0, 1.0))
     private val hurtTime by setting(NumberValue("HurtTime", 10.0, 0.0, 20.0, 1.0))
-    private val postAttack by setting(BooleanValue("PostAttack", false))
     private val raycastCheck by setting(BooleanValue("Raycast", true))
     private val hitThroughBlocks by setting(BooleanValue("HitThroughBlocks", false))
     private val prediction by setting(BooleanValue("Prediction", true))
     private val attackMode by setting(ModeValue("Attack", "Switch", arrayOf("Switch", "Single", "Multi")))
     private val priority by setting(ModeValue("Priority", "Range", arrayOf("Health", "Fov", "Range", "Armor", "Distance")))
-    private val blockType by setting(ModeValue("BlockType", "Pre", arrayOf("Pre", "Post")))
     private val autoblock by setting(BooleanValue("AutoBlock", true))
     private val blockOnlyStill by setting(BooleanValue("BlockOnlyStill", false))
     private val scaffoldPass by setting(BooleanValue("ScaffoldPass", false))
@@ -123,55 +121,40 @@ class KillAura: Module() {
     @EventTarget
     fun onUpdate(event: MotionEvent) {
         displayName = attackMode
-        if (event.motionType == MotionEvent.MotionType.PRE) {
-            if (Oxygen.moduleManager.getModule("Scaffold")!!.toggle && scaffoldPass) {
-                Notification.info("KillAura", "检测到Scaffold开启，已自动关闭")
-                this.toggle = false
-                return
-            }
-
-            loadTargets()
-
-            if (index >= targets.size) {
-                index = 0
-            }
-
-            target = if (targets.isEmpty()) {
-                null
-            } else {
-                val t = targets[index]
-                if (mc.thePlayer.getDistanceToEntity(t) > range) targets[0] else t
-            }
-
-            rotatedThisTick = if (target != null) {
-                if (targets.size > 1 && this.switchTimer.hasPassed(switchDelay)) {
-                    this.index++
-                    this.switchTimer.reset()
-                }
-
-                updateRotation(target!!)
-            } else {
-                targets.clear()
-                false
-            }
-
-            if (!postAttack) {
-                val attacked = rotatedThisTick && target != null && doAttack()
-                if (blockType.equals("Pre", ignoreCase = true)) {
-                    updateBlock(target != null, attacked)
-                }
-            } else if (blockType.equals("Pre", ignoreCase = true)) {
-                updateBlock(target != null, false)
-            }
+        if (event.motionType != MotionEvent.MotionType.PRE) return
+        if (Oxygen.moduleManager.getModule("Scaffold")!!.toggle && scaffoldPass) {
+            Notification.info("KillAura", "检测到Scaffold开启，已自动关闭")
+            this.toggle = false
+            return
         }
-        if (event.motionType == MotionEvent.MotionType.POST) {
-            if (postAttack) {
-                val attacked = rotatedThisTick && target != null && doAttack()
-                updateBlock(target != null, attacked)
-            } else if (blockType.equals("Post", ignoreCase = true)) {
-                updateBlock(target != null, false)
-            }
+
+        loadTargets()
+
+        if (index >= targets.size) {
+            index = 0
         }
+
+        target = if (targets.isEmpty()) {
+            null
+        } else {
+            val t = targets[index]
+            if (mc.thePlayer.getDistanceToEntity(t) > range) targets[0] else t
+        }
+
+        rotatedThisTick = if (target != null) {
+            if (targets.size > 1 && this.switchTimer.hasPassed(switchDelay)) {
+                this.index++
+                this.switchTimer.reset()
+            }
+
+            updateRotation(target!!)
+        } else {
+            targets.clear()
+            false
+        }
+
+        val attacked = rotatedThisTick && target != null && doAttack()
+        updateBlock(target != null, attacked)
     }
 
     @EventTarget
@@ -361,7 +344,8 @@ class KillAura: Module() {
         val dist = attackRange()
         if (mc.thePlayer.getDistanceToEntityBox(entity) > dist) return false
         if (!raycastCheck) return true
-        return raycast(RotationManager.getRotation(), dist) === entity
+        val rotation = if (RotationManager.isActive()) RotationManager.getLastRotation() else RotationManager.getRotation()
+        return raycast(rotation, dist) === entity
     }
 
     private fun attackEntity(entity: EntityLivingBase) {

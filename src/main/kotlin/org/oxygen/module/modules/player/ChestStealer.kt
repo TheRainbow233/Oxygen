@@ -22,15 +22,15 @@ import net.minecraft.util.MovingObjectPosition
 @ModuleInfo(name = "ChestStealer", category = Category.Player)
 class ChestStealer : Module() {
 
-    private val mode = setting(ModeValue("Mode", "GUI", arrayOf("GUI", "Silent")))
-    private val delay = setting(NumberValue("Delay", 80.0, 0.0, 1000.0, 10.0))
-    private val onlyNeeded = setting(BooleanValue("OnlyNeeded", true))
+    private val mode by setting(ModeValue("Mode", "GUI", arrayOf("GUI", "Silent")))
+    private val delay by setting(NumberValue("Delay", 80.0, 0.0, 1000.0, 10.0))
+    private val onlyNeeded by setting(BooleanValue("OnlyNeeded", true))
 
     val lootDelay: Double
-        get() = delay.value
+        get() = delay
 
     val smartEnabled: Boolean
-        get() = onlyNeeded.value
+        get() = onlyNeeded
 
     private var suppressNextGui = false
     private var suppressAt = 0L
@@ -46,7 +46,7 @@ class ChestStealer : Module() {
         InventoryActionLock.clearOwner(this)
     }
 
-    private fun isSilentMode(): Boolean = mode.value.equals("Silent", true)
+    private fun isSilentMode(): Boolean = mode.equals("Silent", true)
 
     @EventTarget
     fun onClick(event: ClickMouseEvent) {
@@ -62,6 +62,7 @@ class ChestStealer : Module() {
 
     @EventTarget
     private fun onUpdate(event: UpdateEvent) {
+        displayName = mode
         if (ServerUtils.isServerLobby()) return
         val player = this.player ?: return
 
